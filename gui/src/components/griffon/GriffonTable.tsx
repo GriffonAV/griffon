@@ -6,8 +6,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { TableElement, TableRowData } from "@/components/types";
-import { resolveFromPath } from "@/lib/utils";
+import type { TableColumn, TableElement, TableRowData } from "@/components/types";
+import { resolveFromPath, resolveTemplate } from "@/lib/utils";
+import { formatDateTime } from "@/lib/formatDateTime";
 import { Checkbox } from "../ui/checkbox";
 
 type Props = {
@@ -16,68 +17,70 @@ type Props = {
   onAction?: (action: string, event?: any) => void;
 };
 
-function getFirstTransmitValue(element: TableElement, rows: TableRowData[], rowID: number) {
-  if (element.columns == null)
-    return;
-
-  const value_arr: Array<any> = []
-  console.log("rowID: " + rowID);
-  console.log("rows: " + JSON.stringify(rows));
-  console.log("element.columns: " + JSON.stringify(element.columns));
-  for (let i = 0; i < element.columns.length; i++) {
-    if (element.columns[i].transmit) {
-      value_arr.push(rows[rowID][element.columns[i].key]);
-      console.log("transmit value: " + rows[rowID][element.columns[i].key]);
-    }
-  }
-  console.log("value_arr: " + JSON.stringify(value_arr));
-  return value_arr;
+/** Values of the `transmit` columns, sent with the row's select action. */
+function getTransmitValues(columns: TableColumn[], row: TableRowData): unknown[] {
+  return columns.filter((column) => column.transmit).map((column) => row[column.key]);
 }
 
+function formatCell(column: TableColumn, value: unknown): string {
+  if (column.format === "datetime") return formatDateTime(value);
+  return String(value ?? "");
+}
 
 export default function GriffonTable({ element, store = {}, onAction }: Props) {
   const store_data = element.from ? resolveFromPath(element.from, { store }) : null;
-  const rows: TableRowData[] = store_data ? store_data : (element.rows ?? [])
+  const rows: TableRowData[] = Array.isArray(store_data) ? store_data : (element.rows ?? []);
+  const columns = element.columns ?? [];
+  const visibleColumns = columns.filter((column) => !column.hide);
+
+  const selectedValue = element.selected
+    ? resolveFromPath(element.selected, { store })
+    : undefined;
+  const selected: unknown[] = Array.isArray(selectedValue) ? selectedValue : [];
 
   return (
     <div id={element.id} className="w-full overflow-x-auto rounded-md border">
-      {/* display store */}
-      {/* {element.from && (
-        <div className="p-2 text-sm text-gray-500">
-          <pre>{JSON.stringify(store_data, null, 2)}</pre>
-        </div>
-      )} */}
       <Table>
         <TableHeader>
           <TableRow>
             <TableHead key="select">Select</TableHead>
-            {element.columns?.map((column) => (
-              column.hide ? <></> : <TableHead key={column.key}>{column.label}</TableHead>
+            {visibleColumns.map((column) => (
+              <TableHead key={column.key}>{column.label}</TableHead>
             ))}
           </TableRow>
         </TableHeader>
 
         <TableBody>
-          {rows.map((row, rowIndex) => (
-            <TableRow key={rowIndex}>
-              <TableCell>
-                <Checkbox
-                  onCheckedChange={(checked) => {
-                    onAction?.(element.action ?? "", {
-                      value: getFirstTransmitValue(element, rows, rowIndex),
-                      checked: checked,
-                    });
-                  }}
-                />
-              </TableCell>
-              {element.columns?.map((column) => (
-                column.hide ? <></> :
-                  <TableCell key={`${rowIndex}-${column.key}`}>
-                    {String(row[column.key] ?? "")}
-                  </TableCell>
-              ))}
-            </TableRow>
-          ))}
+          {rows.map((row, rowIndex) => {
+            const transmitted = getTransmitValues(columns, row);
+            // Same string form as the `{{event.value}}` template stored by
+            // append_remove, so selection is matched by identity, not index.
+            const selectionValue = resolveTemplate("{{event.value}}", {
+              store,
+              event: { value: transmitted },
+            });
+            const rowKey =
+              row.id ?? (transmitted.length > 0 ? selectionValue : `row-${rowIndex}`);
+
+            return (
+              <TableRow key={rowKey}>
+                <TableCell>
+                  <Checkbox
+                    checked={element.selected ? selected.includes(selectionValue) : undefined}
+                    onCheckedChange={(checked) => {
+                      onAction?.(element.action ?? "", {
+                        value: transmitted,
+                        checked: checked === true,
+                      });
+                    }}
+                  />
+                </TableCell>
+                {visibleColumns.map((column) => (
+                  <TableCell key={column.key}>{formatCell(column, row[column.key])}</TableCell>
+                ))}
+              </TableRow>
+            );
+          })}
         </TableBody>
       </Table>
     </div>

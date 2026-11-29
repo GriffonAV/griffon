@@ -9,6 +9,7 @@ import {
 import type { ScannerTableElement, Threat } from "@/components/types";
 import { Checkbox } from "../ui/checkbox";
 import { resolveFromPath } from "@/lib/utils";
+import { pluginFailureMessage } from "@/lib/griffonSteps";
 
 type Props = {
   element: ScannerTableElement;
@@ -22,32 +23,87 @@ type ScanData = {
   total_errors: number;
   total_threats: number;
   time_taken: number;
-  threats: [Threat];
+  threats: Threat[];
 };
 
+type ParsedScanResult =
+  | { kind: "empty" }
+  | { kind: "error"; message: string }
+  | { kind: "data"; data: ScanData };
+
+/** Accepts the scan response as a JSON string or an already parsed object. */
+function parseScanResult(raw: unknown): ParsedScanResult {
+  if (raw === undefined || raw === null || raw === "") return { kind: "empty" };
+
+  const failure = pluginFailureMessage(raw);
+  if (failure !== null) return { kind: "error", message: failure };
+
+  let value: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      return { kind: "error", message: "Unreadable scan result" };
+    }
+  }
+  const data = value as Partial<ScanData> | null;
+  if (data === null || typeof data !== "object" || typeof data.total_scanned !== "number") {
+    return { kind: "error", message: "Unexpected scan result format" };
+  }
+  return {
+    kind: "data",
+    data: { ...(data as ScanData), threats: Array.isArray(data.threats) ? data.threats : [] },
+  };
+}
+
+function SummaryItem({
+  label,
+  value,
+  isWarning = false,
+}: {
+  label: string;
+  value: string | number;
+  isWarning?: boolean;
+}) {
+  return (
+    <div className={isWarning ? "text-destructive" : undefined}>
+      <span className={isWarning ? "font-medium" : "font-medium text-foreground"}>{label}:</span>{" "}
+      {value}
+    </div>
+  );
+}
+
 export default function ScannerTable({ element, store = {}, onAction }: Props) {
-  const scan_result = resolveFromPath(element.scan_result, { store })
-  const scanData: ScanData = scan_result ? JSON.parse(scan_result) : {};
-  const rows: Threat[] = scanData.threats;
+  const parsed = parseScanResult(resolveFromPath(element.scan_result, { store }));
+  const scanData = parsed.kind === "data" ? parsed.data : null;
+  const rows: Threat[] = scanData?.threats ?? [];
+
+  const selectedValue = element.selected
+    ? resolveFromPath(element.selected, { store })
+    : undefined;
+  const selected: string[] = Array.isArray(selectedValue) ? selectedValue : [];
 
   return (
     <div>
-      {scanData.total_scanned > 0 && (
-        <div className="flex items-center gap-6 text-sm text-muted-foreground mb-4">
-          <div>
-            <span className="font-medium text-foreground">Files scanned:</span>{" "}
-            {scanData.total_scanned}
-          </div>
-
-          <div>
-            <span className="font-medium text-foreground">Threats found:</span>{" "}
-            {scanData.total_threats}
-          </div>
-          <div>
-            <span className="font-medium text-foreground">Time taken:</span>{" "}
-            {scanData.time_taken.toFixed(2)} s
-          </div>
-
+      {parsed.kind === "error" && (
+        <p role="alert" className="text-sm text-destructive mb-4">
+          Scan failed: {parsed.message}
+        </p>
+      )}
+      {scanData && (
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-muted-foreground mb-4">
+          <SummaryItem label="Files scanned" value={scanData.total_scanned} />
+          <SummaryItem label="Threats found" value={scanData.total_threats} />
+          <SummaryItem label="Skipped" value={scanData.total_skipped ?? 0} />
+          <SummaryItem
+            label="Errors"
+            value={scanData.total_errors ?? 0}
+            isWarning={(scanData.total_errors ?? 0) > 0}
+          />
+          <SummaryItem
+            label="Time taken"
+            value={`${Number(scanData.time_taken ?? 0).toFixed(2)} s`}
+          />
         </div>
       )}
       <div id={element.id} className="w-full overflow-x-auto rounded-md border">
@@ -62,29 +118,31 @@ export default function ScannerTable({ element, store = {}, onAction }: Props) {
           </TableHeader>
 
           <TableBody>
-            {rows?.map((row, rowIndex) => (
-              <TableRow key={rowIndex}>
-                {element.columns?.map((column) => (
-                  <TableCell key={`${rowIndex}-${column.key}`}>
-                    {String(row[column.key] ?? "")}
+            {rows.map((row) => {
+              // Several rules can match one file: the row key needs the rule too.
+              const rowKey = `${row.path}\u0000${row.name}`;
+              return (
+                <TableRow key={rowKey}>
+                  {element.columns?.map((column) => (
+                    <TableCell key={column.key}>{String(row[column.key] ?? "")}</TableCell>
+                  ))}
+                  <TableCell>
+                    <Checkbox
+                      checked={element.selected ? selected.includes(row.path) : undefined}
+                      onCheckedChange={(checked) => {
+                        onAction?.(element.action ?? "", {
+                          value: row.path,
+                          checked: checked === true,
+                        });
+                      }}
+                    />
                   </TableCell>
-                ))}
-                <TableCell>
-                  <Checkbox
-                    onCheckedChange={(checked) => {
-                      onAction?.(element.action ?? "", {
-                        value: row.path,
-                        checked: checked,
-                      });
-                    }}
-                  />
-                </TableCell>
-              </TableRow>
-            ))}
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       </div>
     </div>
-
   );
 }

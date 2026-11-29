@@ -2,13 +2,15 @@ import { useEffect, useMemo, useState } from "react";
 import type { PluginManifest, InteractionStep } from "@/bindings/PluginContext";
 import { usePlugins } from "@/bindings/PluginContext";
 import { resolveFromPath, resolveTemplate } from "@/lib/utils";
+import { errorMessage, pluginFailureMessage, removeMatching, toggleInArray } from "@/lib/griffonSteps";
 
 export type GriffonStore = Record<string, any>;
 
 function setByPath(
     obj: Record<string, any>,
     path: string | null | undefined,
-    value: any
+    value: any,
+    allowNewKey = false
 ) {
     if (typeof path !== "string") return false;
 
@@ -46,7 +48,7 @@ function setByPath(
 
     const lastKey = parts[parts.length - 1];
 
-    if (!(lastKey in current)) {
+    if (!allowNewKey && !(lastKey in current)) {
         console.warn(`setByPath: key does not exist ("${path}")`);
         return false;
     }
@@ -101,6 +103,9 @@ async function CallPlgFnStep(
         return next;
     }
 
+    const errorKey = typeof step.errorKey === "string" ? step.errorKey : undefined;
+
+    let returnValue: any;
     try {
         const resolvedValue = step.from
             ? resolveFromPath(step.from, { store: next, event })
@@ -108,26 +113,40 @@ async function CallPlgFnStep(
 
         const args = buildPluginArgs(resolvedValue);
 
-        const returnValue = await callPluginFunction(step.fn, args);
-        let result: any = returnValue;
-
-        if (step.returnType === "json") {
-            try {
-                result = JSON.parse(returnValue);
-            } catch {
-                result = returnValue;
-            }
-        }
-
-        if (step.key) {
-            setByPath(next, step.key, result);
-        }
-
-        return next;
+        returnValue = await callPluginFunction(step.fn, args);
     } catch (err) {
-        console.error("Error executing plugin function:", err);
+        console.error(`Error executing plugin function "${step.fn}":`, err);
+        if (errorKey) {
+            setByPath(next, errorKey, errorMessage(err), true);
+        }
         return next;
     }
+
+    let result: any = returnValue;
+    if (step.returnType === "json") {
+        try {
+            result = JSON.parse(returnValue);
+        } catch {
+            result = returnValue;
+        }
+    }
+
+    const failure = pluginFailureMessage(returnValue);
+    if (failure !== null) {
+        console.error(`Plugin function "${step.fn}" failed:`, failure);
+        // With an errorKey the manifest has a dedicated place for the error,
+        // so the error envelope must not replace the previous result shape.
+        if (errorKey) {
+            setByPath(next, errorKey, failure, true);
+            return next;
+        }
+    }
+
+    if (step.key) {
+        setByPath(next, step.key, result);
+    }
+
+    return next;
 }
 
 async function executeStep(
@@ -144,9 +163,13 @@ async function executeStep(
 
             const hasFrom = typeof step.from === "string" && step.from.trim().length > 0;
 
+            // Literal objects/arrays are cloned: later steps mutate store
+            // values in place and must not alter the manifest's literal.
             const value = hasFrom
                 ? resolveFromPath(step.from, { store: next, event })
-                : step.value;
+                : step.value !== null && typeof step.value === "object"
+                    ? structuredClone(step.value)
+                    : step.value;
 
             setByPath(next, step.key, value);
             return next;
@@ -175,13 +198,25 @@ async function executeStep(
                 return next;
             }
 
-            if (toggleValue === true) {
-                setByPath(next, step.key, [...current, value]);
-                return next;
-            } else {
-                setByPath(next, step.key, current.filter((item: any) => item !== value));
+            // Idempotent: selecting an item twice must not send it twice.
+            setByPath(next, step.key, toggleInArray(current, value, toggleValue === true));
+            return next;
+        }
+
+        case "remove_matching": {
+            // Removes the items of the array at `key` whose `field` value is
+            // listed in the array at `from` (e.g. rows handled by an action).
+            if (!step.key || typeof step.from !== "string") return next;
+
+            const current = resolveFromPath(step.key, { store: next });
+            const values = resolveFromPath(step.from, { store: next, event });
+            if (!Array.isArray(current) || !Array.isArray(values) || values.length === 0) {
                 return next;
             }
+
+            const field = typeof step.field === "string" ? step.field : undefined;
+            setByPath(next, step.key, removeMatching(current, values, field));
+            return next;
         }
 
         case "increment": {

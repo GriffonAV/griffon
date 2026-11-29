@@ -2,6 +2,7 @@ pub mod paths;
 pub mod scanner_engine;
 pub mod scanner_quarantine;
 pub mod scanner_updater;
+pub mod threat_removal;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -112,6 +113,119 @@ impl Ack {
     }
 }
 
+/// Outcome of an action applied to several selected items.
+///
+/// `processed` lists the requested identifiers that were handled so clients
+/// can drop them from their views; `error` describes every item that failed.
+/// A call where every item fails is returned as a plugin error instead.
+#[derive(Serialize, Debug, PartialEq)]
+struct BatchOutcome {
+    message: String,
+    error: String,
+    processed: Vec<String>,
+}
+
+impl BatchOutcome {
+    fn from_parts(
+        verb: &str,
+        total: usize,
+        processed: Vec<String>,
+        failures: Vec<String>,
+    ) -> Result<Self, String> {
+        if processed.is_empty() {
+            return Err(format!(
+                "Failed to {verb} {total} file(s): {}",
+                failures.join("; ")
+            ));
+        }
+        let past = match verb {
+            "quarantine" => "Quarantined",
+            "delete" => "Deleted",
+            other => other,
+        };
+        let message = if failures.is_empty() {
+            format!("{past} {} file(s)", processed.len())
+        } else {
+            format!("{past} {} of {total} file(s)", processed.len())
+        };
+        Ok(Self {
+            message,
+            error: failures.join("; "),
+            processed,
+        })
+    }
+}
+
+/// Deduplicates a selection while keeping its order.
+fn unique_paths(paths: &[String]) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    paths
+        .iter()
+        .filter(|p| seen.insert(p.as_str()))
+        .cloned()
+        .collect()
+}
+
+fn quarantine_selection(q: &Quarantine, paths: &[String]) -> Result<BatchOutcome, String> {
+    let paths = unique_paths(paths);
+    if paths.is_empty() {
+        return Err("No paths provided for quarantine".into());
+    }
+    let mut processed = Vec::new();
+    let mut failures = Vec::new();
+    for path in &paths {
+        match q.quarantine_file(std::path::Path::new(path)) {
+            Ok(_) => processed.push(path.clone()),
+            Err(e) => failures.push(e),
+        }
+    }
+    BatchOutcome::from_parts("quarantine", paths.len(), processed, failures)
+}
+
+/// Permanently deletes the files behind the selected threat paths. Several
+/// members of one archive resolve to the same file, which is deleted once.
+fn delete_selection(paths: &[String]) -> Result<BatchOutcome, String> {
+    let paths = unique_paths(paths);
+    if paths.is_empty() {
+        return Err("No paths provided for delete".into());
+    }
+
+    let mut processed = Vec::new();
+    let mut failures = Vec::new();
+    // Resolve every target before deleting anything: once an archive is gone,
+    // its other members can no longer be resolved.
+    let mut targets: Vec<(PathBuf, Vec<String>)> = Vec::new();
+    for path in &paths {
+        match threat_removal::resolve_threat_target(std::path::Path::new(path)) {
+            Ok(target) => match targets.iter_mut().find(|(t, _)| *t == target) {
+                Some((_, group)) => group.push(path.clone()),
+                None => targets.push((target, vec![path.clone()])),
+            },
+            Err(e) => failures.push(format!("Failed to delete {path}: {e}")),
+        }
+    }
+
+    for (target, group) in targets {
+        match threat_removal::delete_threat_file(&target) {
+            Ok(_) => processed.extend(group),
+            Err(e) => failures.push(e),
+        }
+    }
+    BatchOutcome::from_parts("delete", paths.len(), processed, failures)
+}
+
+/// Threat rows in a stable order (path, then rule name, then severity), so that
+/// identical scans render identically whatever the scan thread scheduling.
+fn sort_threats(threats: &mut [GuiThreat]) {
+    threats.sort_by(|a, b| {
+        (a.path.as_str(), a.name.as_str(), a.severity.as_str()).cmp(&(
+            b.path.as_str(),
+            b.name.as_str(),
+            b.severity.as_str(),
+        ))
+    });
+}
+
 #[derive(Deserialize)]
 pub struct ScanOptions {
     paths: Vec<String>,
@@ -146,7 +260,7 @@ struct QuarantineTarget {
 // Generic command registry
 // =========================================================
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug, PartialEq)]
 struct GuiThreat {
     path: String,
     name: String,
@@ -210,7 +324,7 @@ fn build_router() -> PluginRouter {
 
                 let report = engine.scan(&scanargs);
 
-                let gui_threats: Vec<GuiThreat> = report
+                let mut gui_threats: Vec<GuiThreat> = report
                     .results
                     .iter()
                     .flat_map(|res| {
@@ -221,6 +335,7 @@ fn build_router() -> PluginRouter {
                         })
                     })
                     .collect();
+                sort_threats(&mut gui_threats);
 
                 Ok(GuiScanResponse {
                     message: format!(
@@ -284,28 +399,23 @@ fn build_router() -> PluginRouter {
                 "Rules updated successfully, Scanner will restart if it was running.",
             ))
         })
-        .method("quarantine", |target: PathTarget| -> Result<Ack, String> {
-            let q = Quarantine::new(&Quarantine::default_dir())
-                .map_err(|e| format!("Failed to initialize quarantine: {e}"))?;
-            if target.paths.is_empty() {
-                return Err("No paths provided for quarantine".into());
-            }
-            let pathbufs = target.paths.iter().map(PathBuf::from).collect::<Vec<_>>();
-            q.quarantine_files(&pathbufs)
-                .map(|_| Ack::ok(format!("{} quarantined successfully", target.paths[0])))
-                .map_err(|e| e.to_string())
-        })
-        .method("delete", |target: PathTarget| -> Result<Ack, String> {
-            let q = Quarantine::new(&Quarantine::default_dir())
-                .map_err(|e| format!("Failed to initialize quarantine: {e}"))?;
-            if target.paths.is_empty() {
-                return Err("No paths provided for quarantine".into());
-            }
-            let pathbufs = target.paths.iter().map(PathBuf::from).collect::<Vec<_>>();
-            q.quarantine_files(&pathbufs)
-                .map(|_| Ack::ok(format!("{} quarantined successfully", target.paths[0])))
-                .map_err(|e| e.to_string())
-        })
+        .method(
+            "quarantine",
+            |target: PathTarget| -> Result<BatchOutcome, String> {
+                if target.paths.is_empty() {
+                    return Err("No paths provided for quarantine".into());
+                }
+                let q = Quarantine::new(&Quarantine::default_dir())
+                    .map_err(|e| format!("Failed to initialize quarantine: {e}"))?;
+                quarantine_selection(&q, &target.paths)
+            },
+        )
+        .method(
+            "delete",
+            |target: PathTarget| -> Result<BatchOutcome, String> {
+                delete_selection(&target.paths)
+            },
+        )
         .method(
             "q_list",
             |_: NoParams| -> Result<serde_json::Value, String> {
@@ -422,11 +532,12 @@ fn stop_engine() -> Ack {
 #[cfg(test)]
 mod router_tests {
     //! Router-level tests. They never start the engine, so ENGINE_STATE stays
-    //! `stopped` and tests can run in parallel. Quarantine methods are left out
-    //! because they write to the real default quarantine dir; tests/quarantine.rs
-    //! covers that logic directly.
+    //! `stopped` and tests can run in parallel. The `quarantine` router method
+    //! is left out because it writes to the real default quarantine dir; the
+    //! helpers it wraps are tested against temporary directories instead.
     use super::*;
     use serde_json::json;
+    use std::path::Path;
 
     fn call(method: &str, params: serde_json::Value) -> Result<serde_json::Value, (i32, String)> {
         build_router()
@@ -564,6 +675,179 @@ mod router_tests {
         assert_eq!(opts.paths, ["a"]);
         assert!(!opts.archive && !opts.folder);
         assert!(opts.threading.is_empty() && opts.threads.is_empty() && opts.threats.is_empty());
+    }
+
+    /// Fresh directory under the system temp dir, removed on drop.
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(tag: &str) -> Self {
+            use std::sync::atomic::AtomicUsize;
+            static COUNTER: AtomicUsize = AtomicUsize::new(0);
+            let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+            let dir = std::env::temp_dir().join(format!(
+                "griffon_scanner_router_{tag}_{}_{n}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+        fn file(&self, name: &str, content: &[u8]) -> String {
+            let path = self.0.join(name);
+            std::fs::write(&path, content).unwrap();
+            path.to_string_lossy().into_owned()
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn delete_removes_file_permanently_without_quarantining() {
+        // Regression: `delete` used to route to quarantine.
+        let ws = TempDir::new("delete");
+        let target = ws.file("eicar.txt", b"threat");
+        let keep = ws.file("keep.txt", b"unrelated");
+
+        let out = call("delete", json!({ "paths": [target] })).unwrap();
+
+        assert_eq!(out["message"], "Deleted 1 file(s)");
+        assert_eq!(out["error"], "");
+        assert_eq!(out["processed"], json!([target]));
+        assert!(!Path::new(&target).exists());
+        assert_eq!(std::fs::read(&keep).unwrap(), b"unrelated");
+        // Nothing else (no quarantined copy or manifest) is left in the dir.
+        assert_eq!(std::fs::read_dir(&ws.0).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn delete_deduplicates_repeated_paths() {
+        let ws = TempDir::new("dedupe");
+        let target = ws.file("eicar.txt", b"threat");
+
+        let out = delete_selection(&[target.clone(), target.clone(), target.clone()]).unwrap();
+
+        assert_eq!(out.processed, [target]);
+        assert_eq!(out.error, "");
+    }
+
+    #[test]
+    fn delete_reports_partial_failure() {
+        let ws = TempDir::new("partial");
+        let target = ws.file("eicar.txt", b"threat");
+        let missing = ws.0.join("missing.txt").to_string_lossy().into_owned();
+
+        let out = delete_selection(&[target.clone(), missing.clone()]).unwrap();
+
+        assert_eq!(out.message, "Deleted 1 of 2 file(s)");
+        assert_eq!(out.processed, [target]);
+        assert!(out.error.contains(&missing), "{}", out.error);
+    }
+
+    #[test]
+    fn delete_fails_when_nothing_was_deleted() {
+        let ws = TempDir::new("allfail");
+        let missing = ws.0.join("missing.txt").to_string_lossy().into_owned();
+
+        let (code, msg) = call("delete", json!({ "paths": [missing] })).unwrap_err();
+        assert_eq!(code, 1);
+        assert!(msg.starts_with("Failed to delete 1 file(s)"), "{msg}");
+
+        let (_, msg) = call("delete", json!({ "paths": [] })).unwrap_err();
+        assert_eq!(msg, "No paths provided for delete");
+    }
+
+    #[test]
+    fn delete_resolves_archive_members_once() {
+        let ws = TempDir::new("archive");
+        let archive = ws.file("bundle.zip", b"zip");
+        let a = format!("{archive}/!/a.txt");
+        let b = format!("{archive}/!/nested.zip/!/b.txt");
+
+        let out = delete_selection(&[a.clone(), b.clone()]).unwrap();
+
+        assert_eq!(out.processed, [a, b]);
+        assert_eq!(out.error, "");
+        assert!(!Path::new(&archive).exists());
+    }
+
+    #[test]
+    fn delete_does_not_truncate_names_containing_bang() {
+        let ws = TempDir::new("bang");
+        let decoy = ws.file("hello", b"must survive");
+        let target = ws.file("hello!.txt", b"threat");
+        let missing = format!("{decoy}!missing");
+
+        delete_selection(std::slice::from_ref(&target)).unwrap();
+        assert!(!Path::new(&target).exists());
+
+        // A bare `!` is not an archive separator: never fall back to `hello`.
+        assert!(delete_selection(&[missing]).is_err());
+        assert_eq!(std::fs::read(&decoy).unwrap(), b"must survive");
+    }
+
+    #[test]
+    fn delete_refuses_symlinks_and_directories() {
+        let ws = TempDir::new("links");
+        let real = ws.file("real.txt", b"keep");
+        let link = ws.0.join("link.txt");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let dir = ws.0.join("subdir");
+        std::fs::create_dir(&dir).unwrap();
+
+        let link = link.to_string_lossy().into_owned();
+        let dir_s = dir.to_string_lossy().into_owned();
+        assert!(delete_selection(std::slice::from_ref(&link)).is_err());
+        assert!(delete_selection(&[dir_s]).is_err());
+
+        assert!(Path::new(&link).exists());
+        assert!(dir.is_dir());
+        assert_eq!(std::fs::read(&real).unwrap(), b"keep");
+    }
+
+    #[test]
+    fn quarantine_selection_reports_processed_paths() {
+        let ws = TempDir::new("quarantine");
+        let q = Quarantine::new(&ws.0.join("q")).unwrap();
+        let target = ws.file("eicar.txt", b"threat");
+        let missing = ws.0.join("missing.txt").to_string_lossy().into_owned();
+
+        let out = quarantine_selection(&q, &[target.clone(), target.clone(), missing]).unwrap();
+
+        assert_eq!(out.message, "Quarantined 1 of 2 file(s)");
+        assert_eq!(out.processed, std::slice::from_ref(&target));
+        assert!(!out.error.is_empty());
+        assert!(!Path::new(&target).exists());
+        assert_eq!(q.list_sorted().len(), 1);
+    }
+
+    #[test]
+    fn threats_are_sorted_deterministically() {
+        let t = |path: &str, name: &str| GuiThreat {
+            path: path.into(),
+            name: name.into(),
+            severity: "high".into(),
+        };
+        let mut threats = vec![
+            t("/b/eicar.zip/!/eicar.txt", "EICAR"),
+            t("/a/eicar.txt", "Zed"),
+            t("/b/eicar.txt", "EICAR"),
+            t("/a/eicar.txt", "Alpha"),
+        ];
+        sort_threats(&mut threats);
+        assert_eq!(
+            threats,
+            vec![
+                t("/a/eicar.txt", "Alpha"),
+                t("/a/eicar.txt", "Zed"),
+                t("/b/eicar.txt", "EICAR"),
+                t("/b/eicar.zip/!/eicar.txt", "EICAR"),
+            ]
+        );
     }
 
     #[test]
