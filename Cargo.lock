@@ -2454,6 +2454,7 @@ dependencies = [
 name = "griffon-daemon"
 version = "0.3.3"
 dependencies = [
+ "chrono",
  "ipc_protocol",
  "logger",
  "nix 0.30.1",

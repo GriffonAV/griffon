@@ -5,6 +5,18 @@ type PendingRequest = {
     reject: (reason?: any) => void;
 };
 
+type SchedulerResponse = {
+    Error?: { message: string };
+    Schedules?: { request_id: number; schedules: unknown[] };
+    ScheduleSaved?: { request_id: number; schedule: unknown };
+    ScheduleDeleted?: { request_id: number };
+};
+
+type SchedulerEventPayload = {
+    request_id: number;
+    response: SchedulerResponse;
+};
+
 const pending = new Map<number, PendingRequest>();
 
 let initialized = false;
@@ -36,6 +48,14 @@ function resolvePendingRequest(
     }
 }
 
+export function rejectPendingRequest(request_id: number, reason: unknown) {
+    resolvePendingRequest(
+        request_id,
+        reason instanceof Error ? reason : new Error(String(reason)),
+        true,
+    );
+}
+
 export async function initializeRequestManager() {
 
     if (initialized) {
@@ -62,6 +82,35 @@ export async function initializeRequestManager() {
         const { request_id, enable } = event.payload as any;
 
         resolvePendingRequest(request_id, { enable });
+    });
+
+    await listen("scheduler-response", (event) => {
+        const { request_id, response } = event.payload as SchedulerEventPayload;
+
+        if (response?.Error) {
+            resolvePendingRequest(
+                request_id,
+                new Error(response.Error.message),
+                true
+            );
+            return;
+        }
+
+        const result =
+            response?.Schedules ??
+            response?.ScheduleSaved ??
+            response?.ScheduleDeleted;
+
+        if (result === undefined) {
+            resolvePendingRequest(
+                request_id,
+                new Error("Invalid scheduler response"),
+                true
+            );
+            return;
+        }
+
+        resolvePendingRequest(request_id, result);
     });
 }
 
