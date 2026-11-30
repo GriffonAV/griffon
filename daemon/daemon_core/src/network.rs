@@ -180,6 +180,33 @@ pub fn handle_client(mut stream: UnixStream, task_tx: mpsc::Sender<DaemonTask>) 
                 }
             }
 
+            InterfaceRequest::SaveSchedule { id, definition } => DaemonTask::SaveSchedule {
+                request_id,
+                id,
+                definition,
+                reply_tx,
+            },
+
+            InterfaceRequest::ListSchedules => DaemonTask::ListSchedules {
+                request_id,
+                reply_tx,
+            },
+
+            InterfaceRequest::SetScheduleEnabled { id, enabled } => {
+                DaemonTask::SetScheduleEnabled {
+                    request_id,
+                    id,
+                    enabled,
+                    reply_tx,
+                }
+            }
+
+            InterfaceRequest::DeleteSchedule { id } => DaemonTask::DeleteSchedule {
+                request_id,
+                id,
+                reply_tx,
+            },
+
             _ => {
                 let response = InterfaceResponse::Error {
                     request_id,
@@ -307,6 +334,183 @@ mod client_handling {
 
         drop(client_socket);
         let _ = handle.join();
+    }
+
+    #[test]
+    fn handle_client_routes_save_schedule_with_payload_and_request_id() {
+        use ipc_protocol::ipc_payload_interface::{
+            ScheduleDefinition, ScheduleIntervalUnit, ScheduleRecurrence,
+        };
+
+        let (mut client_socket, server_socket) = UnixStream::pair().unwrap();
+        let (task_tx, task_rx) = mpsc::channel();
+        let handle = thread::spawn(move || handle_client(server_socket, task_tx));
+
+        let request_id = 1234;
+        let id = Some("schedule-edit".to_string());
+        let definition = ScheduleDefinition {
+            plugin_uuid: *b"test-plugin-uuid",
+            function_name: "report".into(),
+            args: vec!["source".into(), "a value with spaces".into()],
+            recurrence: ScheduleRecurrence::Interval {
+                every: 15,
+                unit: ScheduleIntervalUnit::Minutes,
+            },
+        };
+        let request = InterfaceRequest::SaveSchedule {
+            id: id.clone(),
+            definition: definition.clone(),
+        };
+        send_interface_request(&mut client_socket, &request, request_id).unwrap();
+
+        let task = task_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        let DaemonTask::SaveSchedule {
+            request_id: task_request_id,
+            id: task_id,
+            definition: task_definition,
+            reply_tx,
+        } = task
+        else {
+            panic!("expected SaveSchedule, got {task:?}");
+        };
+        assert_eq!(task_request_id, request_id);
+        assert_eq!(task_id, id);
+        assert_eq!(task_definition, definition);
+
+        reply_tx
+            .send(InterfaceResponse::Error {
+                request_id: task_request_id,
+                message: "Schedule not found".into(),
+            })
+            .unwrap();
+        assert!(matches!(
+            recv_interface_response(&mut client_socket).unwrap(),
+            InterfaceResponse::Error { request_id: response_id, message }
+                if response_id == request_id && message == "Schedule not found"
+        ));
+
+        drop(client_socket);
+        handle.join().unwrap().unwrap();
+    }
+
+    #[test]
+    fn handle_client_routes_list_enable_and_delete_schedule_requests() {
+        let (mut client_socket, server_socket) = UnixStream::pair().unwrap();
+        let (task_tx, task_rx) = mpsc::channel();
+        let handle = thread::spawn(move || handle_client(server_socket, task_tx));
+
+        let id = "5e69fe33-6412-4172-bb05-7c573e75d412".to_string();
+        let requests = [
+            (InterfaceRequest::ListSchedules, 41),
+            (
+                InterfaceRequest::SetScheduleEnabled {
+                    id: id.clone(),
+                    enabled: false,
+                },
+                42,
+            ),
+            (InterfaceRequest::DeleteSchedule { id: id.clone() }, 43),
+        ];
+
+        for (request, expected_request_id) in requests {
+            send_interface_request(&mut client_socket, &request, expected_request_id).unwrap();
+            let task = task_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+            match task {
+                DaemonTask::ListSchedules {
+                    request_id,
+                    reply_tx,
+                } if expected_request_id == 41 => {
+                    assert_eq!(request_id, expected_request_id);
+                    reply_tx
+                        .send(InterfaceResponse::Schedules {
+                            request_id,
+                            schedules: vec![],
+                        })
+                        .unwrap();
+                }
+                DaemonTask::SetScheduleEnabled {
+                    request_id,
+                    id: task_id,
+                    enabled,
+                    reply_tx,
+                } if expected_request_id == 42 => {
+                    assert_eq!(request_id, expected_request_id);
+                    assert_eq!(task_id, id);
+                    assert!(!enabled);
+                    reply_tx
+                        .send(InterfaceResponse::ScheduleSaved {
+                            request_id,
+                            schedule: Box::new(dummy_schedule(task_id)),
+                        })
+                        .unwrap();
+                }
+                DaemonTask::DeleteSchedule {
+                    request_id,
+                    id: task_id,
+                    reply_tx,
+                } if expected_request_id == 43 => {
+                    assert_eq!(request_id, expected_request_id);
+                    assert_eq!(task_id, id);
+                    reply_tx
+                        .send(InterfaceResponse::ScheduleDeleted { request_id })
+                        .unwrap();
+                }
+                other => panic!("unexpected scheduler task: {other:?}"),
+            }
+            let response = recv_interface_response(&mut client_socket).unwrap();
+            assert!(match (expected_request_id, response) {
+                (
+                    41,
+                    InterfaceResponse::Schedules {
+                        request_id,
+                        schedules,
+                    },
+                ) => {
+                    request_id == expected_request_id && schedules.is_empty()
+                }
+                (
+                    42,
+                    InterfaceResponse::ScheduleSaved {
+                        request_id,
+                        schedule,
+                    },
+                ) => {
+                    request_id == expected_request_id && schedule.id == id
+                }
+                (43, InterfaceResponse::ScheduleDeleted { request_id }) => {
+                    request_id == expected_request_id
+                }
+                _ => false,
+            });
+        }
+
+        drop(client_socket);
+        handle.join().unwrap().unwrap();
+    }
+
+    fn dummy_schedule(id: String) -> ipc_protocol::ipc_payload_interface::ScheduleDto {
+        use ipc_protocol::ipc_payload_interface::{
+            ScheduleDefinition, ScheduleDto, ScheduleIntervalUnit, ScheduleRecurrence,
+        };
+        ScheduleDto {
+            id,
+            definition: ScheduleDefinition {
+                plugin_uuid: [1; 16],
+                function_name: "report".into(),
+                args: vec![],
+                recurrence: ScheduleRecurrence::Interval {
+                    every: 1,
+                    unit: ScheduleIntervalUnit::Minutes,
+                },
+            },
+            enabled: false,
+            created_at_unix_ms: 1,
+            updated_at_unix_ms: 1,
+            anchor_unix_ms: 1,
+            next_run_unix_ms: None,
+            next_occurrence_key: None,
+            last_execution: None,
+        }
     }
 
     #[test]
