@@ -6,6 +6,7 @@ import type { PluginManifest } from "@/bindings/PluginContext";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import SchedulerExecutionResult from "@/components/settings/SchedulerExecutionResult";
 import {
   deleteSchedule,
   listSchedules,
@@ -526,12 +527,14 @@ export function SchedulerSettings() {
           ) : (
             <ul className="mt-4 flex flex-col gap-3">
               {schedules.map((schedule) => {
-                const pluginName = pluginNames.get(
-                  schedule.definition.plugin_uuid
-                    .map((byte) => byte.toString(16).padStart(2, "0"))
-                    .join("")
-                    .toLowerCase(),
-                ) ?? "Unknown extension";
+                const schedulePluginUuid = schedule.definition.plugin_uuid
+                  .map((byte) => byte.toString(16).padStart(2, "0"))
+                  .join("")
+                  .toLowerCase();
+                const pluginName = pluginNames.get(schedulePluginUuid) ?? "Unknown extension";
+                const pluginFileName = plugins.find(
+                  (plugin) => normalizeUuid(plugin.uuid) === schedulePluginUuid,
+                )?.file_name;
                 const busy = busyScheduleId === schedule.id;
                 return (
                   <li key={schedule.id} className="min-w-0 rounded-md border border-border p-4">
@@ -562,11 +565,7 @@ export function SchedulerSettings() {
                             <span className="max-w-full break-words text-xs text-muted-foreground">
                               {formatDate(schedule.last_execution.finished_at_unix_ms ?? schedule.last_execution.started_at_unix_ms)}
                             </span>
-                            {schedule.last_execution.message && (
-                              <p className="basis-full min-w-0 break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">
-                                {schedule.last_execution.message}
-                              </p>
-                            )}
+                            <SchedulerExecutionResult schedule={schedule} pluginName={pluginFileName} />
                           </div>
                         )}
                       </div>
