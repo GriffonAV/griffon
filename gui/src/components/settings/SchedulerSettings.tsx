@@ -485,8 +485,7 @@ export function SchedulerSettings() {
     <section className="w-full rounded-md border border-border bg-card p-4 shadow-sm sm:p-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h2 className="text-lg font-semibold">Scheduler</h2>
-          <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
+          <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
             Run an exposed extension function on selected weekdays or at a repeating interval.
             The daemon keeps schedules active while the app is closed.
           </p>

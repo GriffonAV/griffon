@@ -11,7 +11,6 @@ import { SquareArrowOutUpRight } from "lucide-react";
 import { NotificationSettingsTable } from "@/components/settings/NotificationSettingsTable";
 import { DeletePluginTable } from "@/components/settings/DeletePluginTable";
 import { GlobalNotificationToggle } from "@/components/settings/GlobalNotificationToggle";
-import { SchedulerSettings } from "@/components/settings/SchedulerSettings";
 import { getVersion } from '@tauri-apps/api/app';
 
 const PLUGIN_DOC_URL = "https://griffon-av.vercel.app/";
@@ -61,7 +60,7 @@ export default function SettingsPage() {
     <PageLayout
       title="Settings"
       navigation={true}
-      tabs={["Appearance", "Notifications", "Extensions", "Scheduler", "About"]}
+      tabs={["Appearance", "Notifications", "Extensions", "About"]}
     >
       {/* --- APPEARANCE TAB --- */}
       <div title="Appearance" className="mt-2 w-full">
@@ -154,10 +153,6 @@ export default function SettingsPage() {
             </div>
           </div>
         </section>
-      </div>
-
-      <div title="Scheduler" className="mt-2 w-full">
-        <SchedulerSettings />
       </div>
 
       <div title="About" className="mt-2 w-full">

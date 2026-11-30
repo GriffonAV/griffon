@@ -5,6 +5,7 @@ import { Routes, Route } from "react-router-dom";
 import HomePage from "@/pages/HomePage";
 import PluginPage from "@/pages/PluginPage";
 import SettingsPage from "@/pages/SettingsPage";
+import SchedulerPage from "@/pages/SchedulerPage";
 import LogsPage from "./pages/LogsPage";
 import { ThemeInitializer } from "./components/layout/ModeToggle";
 import { PluginProvider } from "@/bindings/PluginContext";
@@ -36,6 +37,7 @@ export default function App() {
                   <Route path="/dashboard" element={<HomePage />} />
 
                   <Route path="/log" element={<LogsPage />} />
+                  <Route path="/scheduler" element={<SchedulerPage />} />
                   <Route path="/settings" element={<SettingsPage />} />
 
                   <Route path="/plugin/:name" element={<PluginPage />} />
