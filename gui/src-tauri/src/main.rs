@@ -1,6 +1,7 @@
 use ipc_protocol::ipc_payload_interface::{
-    alloc_request_id, parse_uuid_16, recv_interface_response, send_interface_request,
-    InterfaceRequest, InterfaceResponse, ScheduleDefinition,
+    alloc_request_id, ScheduleDefinition,
+    parse_uuid_16, recv_interface_response, send_interface_request, InterfaceRequest,
+    InterfaceResponse,
 };
 use serde::Deserialize;
 use serde::Serialize;
@@ -18,11 +19,13 @@ use crate::daemon::{get_daemon_status, DaemonConnection};
 use logger::{LogLevel, Logger};
 
 mod manifests;
+mod path_placeholders;
 mod plugin_history;
 mod plugin_installer;
 
 use manifests::load_plugin_manifest;
 use manifests::PluginManifest;
+use path_placeholders::expand_path_placeholders;
 
 static LOGGER: Logger = Logger::new("GUI", LogLevel::Debug, None);
 static LOGGER_NETWORK: Logger = Logger::new("GUI-NETWORK", LogLevel::Debug, None);
@@ -269,13 +272,29 @@ fn list_plugins() -> Result<Vec<Plugin>, String> {
 }
 #[tauri::command]
 fn call_plugin(
+    app: tauri::AppHandle,
     state: State<'_, DaemonConnection>,
     plugin_uuid: String,
     fn_name: String,
     args: Vec<String>,
     request_id: u32,
 ) -> Result<(), String> {
+    // The daemon runs as a system service and cannot resolve the user's
+    // folders, so placeholders are expanded here, as the GUI user.
+    let args = expand_path_placeholders(args, || user_download_dir(&app)).map_err(|e| {
+        LOGGER.error(format!("Failed to expand path placeholders: {e}"));
+        e
+    })?;
     call_plugin_inner(&state, &plugin_uuid, &fn_name, args, request_id)
+}
+
+/// The user's Downloads folder (XDG), falling back to `~/Downloads`.
+fn user_download_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
+    let paths = app.path();
+    paths
+        .download_dir()
+        .or_else(|_| paths.home_dir().map(|home| home.join("Downloads")))
+        .ok()
 }
 
 fn call_plugin_inner(
@@ -405,35 +424,23 @@ fn switch_status_notification_inner(
 }
 
 #[tauri::command]
-fn refresh_plugin(state: State<'_, DaemonConnection>) -> Result<(), String> {
-    refresh_plugin_inner(&state)
+fn refresh_plugin(state: State<'_, DaemonConnection>, request_id: u32) -> Result<(), String> {
+    refresh_plugin_inner(&state, request_id)
 }
 
-fn refresh_plugin_inner(conn: &DaemonConnection) -> Result<(), String> {
+fn refresh_plugin_inner(conn: &DaemonConnection, request_id: u32) -> Result<(), String> {
     LOGGER.debug("REFRESH");
 
     let mut sock_guard = conn.0.lock().map_err(|e| e.to_string())?;
-    let mut id_guard = conn.1.lock().map_err(|e| e.to_string())?;
 
     let mut sock = sock_guard
         .as_mut()
         .ok_or_else(|| "Daemon not connected".to_string())?;
 
-    let next_request_id = alloc_request_id(*id_guard);
+    send_interface_request(&mut sock, &InterfaceRequest::RefreshPlugins {}, request_id)
+        .map_err(|e| e.to_string())?;
 
-    send_interface_request(
-        &mut sock,
-        &InterfaceRequest::RefreshPlugins {},
-        next_request_id,
-    )
-    .map_err(|e| e.to_string())?;
-
-    let _ = list_plugins();
-    LOGGER_NETWORK.debug(format!(
-        "Refresh plugins sent with request_id={next_request_id}"
-    ));
-
-    *id_guard = next_request_id;
+    LOGGER_NETWORK.debug(format!("Refresh plugins sent with request_id={request_id}"));
 
     Ok(())
 }
@@ -631,7 +638,47 @@ fn run_reader_loop(mut read_sock: UnixStream, app_handle: tauri::AppHandle) {
                         let _ = app_handle.emit("plugin-call-result", serde_json::json!({ "request_id": request_id, "ok": ok, "output": output }));
                     }
                 }
-            }
+                InterfaceResponse::Ok { request_id: _ } => {}
+                InterfaceResponse::CallAccepted { request_id: _ } => {}
+                InterfaceResponse::Plugins {
+                    request_id,
+                    plugins,
+                } => {
+                    let _ = app_handle.emit(
+                        "plugins-updated",
+                        serde_json::json!({
+                            "request_id": request_id,
+                            "plugins": plugins,
+                        }),
+                    );
+                }
+                InterfaceResponse::Error {
+                    request_id,
+                    message,
+                } => {
+                    LOGGER_NETWORK.error(&message);
+                    let _ = app_handle.emit(
+                        "plugin-error",
+                        serde_json::json!({
+                            "request_id": request_id,
+                            "message": message
+                        }),
+                    );
+                }
+                InterfaceResponse::CallResult {
+                    request_id,
+                    ok,
+                    output,
+                } => {
+                    let _ = app_handle.emit(
+                        "plugin-call-result",
+                        serde_json::json!({
+                            "request_id": request_id,
+                            "ok": ok, "output": output
+                        }),
+                    );
+                }
+            },
             Err(e) => {
                 let error_msg = format!("Reader thread stopped, failed to receive response: {}", e);
                 LOGGER_NETWORK.error(&error_msg);
