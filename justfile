@@ -19,6 +19,8 @@ build-gui:
 
 build-workspace:
     cargo build --workspace --exclude griffon-gui
+    cp target/debug/libgriffon_cleaner.so .config/griffon
+    cp plugins/griffon_cleaner/libgriffon_cleaner.toml .config/griffon
 
 ## linting and formatting
 
