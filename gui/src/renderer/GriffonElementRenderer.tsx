@@ -25,6 +25,7 @@ import CleanerDryRunToggle from "@/components/griffon/CleanerDryRunToggle.tsx";
 
 import ScannerTable from "@/components/griffon/ScannerTable";
 import ScannerTargetTable from "@/components/griffon/ScannerTargetTable"
+import ScannerDatabasePanel from "@/components/griffon/ScannerDatabasePanel";
 import NmapScanResults from "@/components/griffon/NmapScanResults";
 import NmapScanForm from "@/components/griffon/NmapScanForm";
 import NmapHistory from "@/components/griffon/NmapHistory";
@@ -122,6 +123,9 @@ export default function GriffonElementRenderer({
 
     case "scanner_target_table":
       return <ScannerTargetTable {...commonProps} />;
+
+    case "scanner_database_panel":
+      return <ScannerDatabasePanel {...commonProps} />;
 
     case "nmap_scan_results":
       return <NmapScanResults {...commonProps} />;

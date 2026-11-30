@@ -4,7 +4,11 @@ import {
   errorMessage,
   pluginFailureMessage,
   removeMatching,
+  replayWrites,
+  setIn,
+  storePathKeys,
   toggleInArray,
+  type StoreWrite,
 } from "./griffonSteps.ts";
 import { formatDateTime } from "./formatDateTime.ts";
 
@@ -65,4 +69,49 @@ test("nanosecond quarantine timestamps are formatted for humans", () => {
 test("unparseable timestamps are shown unchanged", () => {
   assert.equal(formatDateTime("not a date"), "not a date");
   assert.equal(formatDateTime(undefined), "");
+});
+
+test("store writes are immutable and only copy the written path", () => {
+  const untouched = { paths: ["/a"] };
+  const root = { data: { scan_result: "", scan_error: "" }, selected: untouched };
+
+  const next = setIn(root, ["data", "scan_error"], "boom");
+
+  assert.deepEqual(root.data, { scan_result: "", scan_error: "" });
+  assert.deepEqual(next?.data, { scan_result: "", scan_error: "boom" });
+  assert.equal(next?.selected, untouched);
+  assert.equal(setIn(root, ["data", "missing"], 1), null);
+  assert.deepEqual(setIn(root, ["data", "missing"], 1, true)?.data, {
+    scan_result: "",
+    scan_error: "",
+    missing: 1,
+  });
+  assert.equal(setIn(root, ["nope", "x"], 1), null);
+});
+
+test("store paths accept the store. prefix and reject event paths", () => {
+  assert.deepEqual(storePathKeys("store.data.scan_result"), ["data", "scan_result"]);
+  assert.deepEqual(storePathKeys("data.x"), ["data", "x"]);
+  assert.equal(storePathKeys("event.value"), null);
+  assert.equal(storePathKeys("  "), null);
+});
+
+test("concurrent actions do not overwrite each other's results", () => {
+  // Regression: an action committed its whole start-time snapshot, so a
+  // status poll finishing after a scan wiped the scan result.
+  const start = { data: { scan_result: "", database_status: { state: "loading" } } };
+
+  const scanWrites: StoreWrite[] = [
+    { keys: ["data", "scan_result"], value: { total_scanned: 3 }, allowNewKey: false },
+  ];
+  const pollWrites: StoreWrite[] = [
+    { keys: ["data", "database_status"], value: { state: "ready" }, allowNewKey: false },
+  ];
+
+  const afterScan = replayWrites(start, scanWrites);
+  const afterPoll = replayWrites(afterScan, pollWrites);
+
+  assert.deepEqual(afterPoll, {
+    data: { scan_result: { total_scanned: 3 }, database_status: { state: "ready" } },
+  });
 });

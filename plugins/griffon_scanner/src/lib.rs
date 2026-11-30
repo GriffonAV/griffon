@@ -226,6 +226,93 @@ fn sort_threats(threats: &mut [GuiThreat]) {
     });
 }
 
+/// Local view of the signature database; never touches the network so the
+/// GUI can poll it while the engine reloads.
+#[derive(Serialize, Debug)]
+struct DatabaseStatus {
+    /// Engine state label (`stopped`, `loading`, `ready`, `error`).
+    state: String,
+    message: String,
+    /// Compiled YARA rules; only known once the engine is ready.
+    rules_count: Option<usize>,
+    /// Installed rules release, `None` when no rules are installed.
+    version: Option<String>,
+    release_date: Option<String>,
+    rules_dir: String,
+    /// Problem reading the installed release, empty otherwise.
+    error: String,
+}
+
+fn database_status() -> DatabaseStatus {
+    let state = ENGINE_STATE.load(Ordering::SeqCst);
+    let message = match state {
+        STATE_READY => "Engine is ready".to_string(),
+        STATE_LOADING => "Loading signatures...".to_string(),
+        STATE_ERROR => engine_error_message(),
+        _ => "Engine is not running".to_string(),
+    };
+    let rules_count = if state == STATE_READY {
+        ENGINE.lock().ok().and_then(|lock| {
+            lock.as_ref()
+                .and_then(|e| e.yara_rules.as_ref().map(|r| r.rule_count()))
+        })
+    } else {
+        None
+    };
+
+    let default_dir = paths::default_rules_dir();
+    // Read-only: do not create the directory just to report on it.
+    let rules_dir = default_dir.canonicalize().unwrap_or(default_dir);
+    let updater = ScannerUpdater {
+        rules_dir: rules_dir.clone(),
+    };
+    let (release, error) = match updater.local_release() {
+        Ok(release) => (release, String::new()),
+        Err(e) => (None, e),
+    };
+
+    DatabaseStatus {
+        state: engine_state_label(state).to_string(),
+        message,
+        rules_count,
+        version: release.as_ref().map(|r| r.version.clone()),
+        release_date: release.map(|r| r.release_date),
+        rules_dir: rules_dir.to_string_lossy().into_owned(),
+        error,
+    }
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+struct UpdateResult {
+    message: String,
+    error: String,
+    /// `false` when the installed rules were already the latest release.
+    updated: bool,
+    version: String,
+    release_date: String,
+}
+
+impl UpdateResult {
+    fn from_outcome(outcome: &scanner_updater::UpdateOutcome, reloading: bool) -> Self {
+        let release = &outcome.release;
+        let mut message = if outcome.updated {
+            format!("Rules updated to version {}", release.version)
+        } else {
+            format!("Rules are up to date (version {})", release.version)
+        };
+        if reloading {
+            message.push_str(". The engine is reloading signatures.");
+        }
+        Self {
+            message,
+            error: String::new(),
+            updated: outcome.updated,
+            version: release.version.clone(),
+            release_date: release.release_date.clone(),
+        }
+    }
+}
+
 #[derive(Deserialize)]
 pub struct ScanOptions {
     paths: Vec<String>,
@@ -353,51 +440,26 @@ fn build_router() -> PluginRouter {
         )
         .method(
             "db_state",
-            |_: NoParams| -> Result<serde_json::Value, String> {
-                if let Some(status) = engine_not_ready() {
-                    return Err(status.message);
-                }
-
-                let lock = ENGINE.lock().unwrap();
-                let engine = lock.as_ref().ok_or("Engine state is invalid")?;
-                let rules_count = engine.yara_rules.as_ref().map_or(0, |r| r.rule_count());
-
-                let update_status = match ScannerUpdater::with_default_dir()
-                    .and_then(|updater| updater.check_for_updates())
-                {
-                    Ok(msg) => msg,
-                    Err(e) => format!("Failed to check for updates: {e}"),
-                };
-
-                Ok(serde_json::json!({
-                    "ok": true,
-                    "message": format!("Engine is ready, {}.", update_status),
-                    "rules_count": rules_count,
-                }))
-            },
+            |_: NoParams| -> Result<DatabaseStatus, String> { Ok(database_status()) },
         )
-        .method("db_update", |_: NoParams| -> Result<Ack, String> {
+        .method("db_update", |_: NoParams| -> Result<UpdateResult, String> {
             let updater =
                 ScannerUpdater::with_default_dir().map_err(|e| format!("Update failed: {e}"))?;
-            updater
+            let outcome = updater
                 .update()
                 .map_err(|e| format!("Update failed: {e}"))?;
 
-            // Also restart after a failed start (e.g. fresh install without rules).
-            if matches!(
-                ENGINE_STATE.load(Ordering::SeqCst),
-                STATE_READY | STATE_ERROR
-            ) {
-                log::info!(
-                    "[LIBSCANNER] Signatures updated. Restarting engine to apply changes..."
-                );
+            // Reload when new rules were installed, and retry after a failed
+            // start (e.g. fresh install without rules) even if unchanged.
+            let state = ENGINE_STATE.load(Ordering::SeqCst);
+            let reload = (outcome.updated && state == STATE_READY) || state == STATE_ERROR;
+            if reload {
+                log::info!("[LIBSCANNER] Restarting engine to apply signatures...");
                 stop_engine();
                 std::thread::spawn(start_engine);
             }
 
-            Ok(Ack::ok(
-                "Rules updated successfully, Scanner will restart if it was running.",
-            ))
+            Ok(UpdateResult::from_outcome(&outcome, reload))
         })
         .method(
             "quarantine",
@@ -622,9 +684,41 @@ mod router_tests {
     }
 
     #[test]
-    fn db_state_requires_ready_engine() {
-        let (code, _) = call("db_state", json!(null)).unwrap_err();
-        assert_eq!(code, 1);
+    fn db_state_reports_local_status_while_engine_is_stopped() {
+        // The panel polls db_state: it must answer (offline) in every state
+        // instead of failing until the engine is ready.
+        let status = call("db_state", json!(null)).unwrap();
+        assert_eq!(status["state"], "stopped");
+        assert_eq!(status["message"], "Engine is not running");
+        assert!(status["rules_count"].is_null());
+        assert!(status["rules_dir"].as_str().is_some_and(|d| !d.is_empty()));
+        for key in ["version", "release_date", "error"] {
+            assert!(status.get(key).is_some(), "missing {key}");
+        }
+    }
+
+    #[test]
+    fn update_result_messages() {
+        use crate::scanner_updater::{RulesRelease, UpdateOutcome};
+        let outcome = |updated| UpdateOutcome {
+            updated,
+            release: RulesRelease {
+                version: "1.4.0".into(),
+                release_date: "2026-11-01".into(),
+            },
+        };
+
+        let r = UpdateResult::from_outcome(&outcome(true), true);
+        assert_eq!(
+            r.message,
+            "Rules updated to version 1.4.0. The engine is reloading signatures."
+        );
+        assert!(r.updated);
+        assert_eq!(r.release_date, "2026-11-01");
+
+        let r = UpdateResult::from_outcome(&outcome(false), false);
+        assert_eq!(r.message, "Rules are up to date (version 1.4.0)");
+        assert!(!r.updated);
     }
 
     #[test]

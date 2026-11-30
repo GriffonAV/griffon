@@ -59,3 +59,60 @@ export function pluginFailureMessage(output: unknown): string | null {
   const message = envelope.error || envelope.message;
   return typeof message === "string" && message ? message : "Plugin call failed";
 }
+
+export type StoreValue = Record<string, unknown>;
+
+/** Splits a store path (`store.a.b` or `a.b`) into keys; null for invalid paths. */
+export function storePathKeys(path: unknown): string[] | null {
+  if (typeof path !== "string") return null;
+  let trimmed = path.trim();
+  if (!trimmed || trimmed.startsWith("event.")) return null;
+  if (trimmed.startsWith("store.")) trimmed = trimmed.slice("store.".length);
+  const keys = trimmed.split(".").filter(Boolean);
+  return keys.length ? keys : null;
+}
+
+/**
+ * Immutable write: returns a copy of `root` with `value` at `keys`, copying
+ * only the objects along the path. Returns null when an intermediate object
+ * is missing, or when the last key is missing and `allowNewKey` is false.
+ */
+export function setIn(
+  root: StoreValue,
+  keys: string[],
+  value: unknown,
+  allowNewKey = false,
+): StoreValue | null {
+  const [head, ...rest] = keys;
+  const copy = (updated: unknown): StoreValue => {
+    if (Array.isArray(root)) {
+      const arr = [...root];
+      arr[Number(head)] = updated;
+      return arr as unknown as StoreValue;
+    }
+    return { ...root, [head]: updated };
+  };
+
+  if (rest.length === 0) {
+    if (!allowNewKey && !(head in root)) return null;
+    return copy(value);
+  }
+  const child = root[head];
+  if (child === null || typeof child !== "object") return null;
+  const updated = setIn(child as StoreValue, rest, value, allowNewKey);
+  return updated === null ? null : copy(updated);
+}
+
+export type StoreWrite = { keys: string[]; value: unknown; allowNewKey: boolean };
+
+/**
+ * Re-applies an action's writes onto the latest store, so concurrent actions
+ * only overwrite the keys they actually wrote. Writes that no longer fit the
+ * latest store are skipped.
+ */
+export function replayWrites(root: StoreValue, writes: StoreWrite[]): StoreValue {
+  return writes.reduce(
+    (state, write) => setIn(state, write.keys, write.value, write.allowNewKey) ?? state,
+    root,
+  );
+}

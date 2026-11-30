@@ -337,6 +337,21 @@ export type ScannerTableElement = {
   selected?: string;
 };
 
+export type ScannerDatabasePanelElement = {
+  type: "scanner_database_panel";
+  id: string;
+  title?: string;
+  description?: string;
+  /** Store path of the `db_state` response. */
+  status?: string;
+  /** Store path of the `db_update` response. */
+  update_result?: string;
+  /** Action that refreshes `status`; run when the panel opens and while loading. */
+  load_action?: string;
+  /** Action that downloads and installs newer rules. */
+  update_action?: string;
+};
+
 export type ScannerTargetTableElement = {
   type: "scanner_target_table";
   id: string;

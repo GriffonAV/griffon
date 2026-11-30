@@ -15,10 +15,8 @@ uuid = "a75fcda4-4e8d-4988-b524-8bbd9ce09aeb"
 
 [store]
 
+# Filled by `db_state` when the Database tab opens.
 [store.data.database_status]
-message = "status unknown"
-error = ""
-rules_count = 0
 
 [store.data.database_update]
 message = ""
@@ -323,72 +321,16 @@ name = "{{store.quarantine_result.error}}"
 # =========================================================
 
 [[ui.sections]]
-id = "database_status"
+id = "database"
 tab = "database"
 
 [[ui.sections.contents]]
-type = "row"
-id = "database_refresh_row"
-gap = "sm"
-justify = "flex-end"
-align = "center"
-
-[[ui.sections.contents.children]]
-type = "button"
-id = "database_refresh_bt"
-name = "refresh"
-action = "scanner.check_rules"
-
-[[ui.sections.contents]]
-type = "text"
-id = "database_status_text"
-name = "{{store.data.database_status.message}}"
-
-[[ui.sections.contents]]
-type = "text"
-id = "database_error_text"
-tone = "danger"
-name = "{{store.data.database_status.error}}"
-
-[[ui.sections.contents]]
-type = "text"
-id = "rules_count_text"
-name = "{{store.data.database_status.rules_count}} rules loaded"
-
-[[ui.sections]]
-id = "database_update"
-tab = "database"
-
-[[ui.sections.contents]]
-type = "row"
-id = "database_update_row"
-gap = "sm"
-justify = "flex-end"
-align = "center"
-
-[[ui.sections.contents.children]]
-type = "button"
-id = "database_update_bt"
-name = "update database"
-action = "scanner.run_update"
-
-
-[[ui.sections.contents.children]]
-type = "button"
-id = "database_force_update_bt"
-name = "force update"
-action = "scanner.force_update"
-
-
-[[ui.sections.contents]]
-type = "text"
-id = "update_message_text"
-name = "{{store.data.database_update.message}}"
-
-[[ui.sections.contents]]
-type = "text"
-id = "update_error_text"
-name = "{{store.data.database_update.error}}"
+type = "scanner_database_panel"
+id = "database_panel"
+status = "store.data.database_status"
+update_result = "store.data.database_update"
+load_action = "scanner.check_rules"
+update_action = "scanner.run_update"
 
 # =========================================================
 # QUARANTINE TAB
@@ -829,22 +771,24 @@ id = "run_update"
 on = "scanner.run_update"
 
 [[interactions.steps]]
+type = "set"
+key = "store.data.database_update"
+value = { message = "", error = "" }
+
+[[interactions.steps]]
 type = "execute_function"
-key = "store.data.database_status"
+key = "store.data.database_update"
 returnType = "json"
-errorKey = "store.data.database_status.error"
+errorKey = "store.data.database_update.error"
 fn = "db_update"
 
-[[interactions]]
-id = "force_update"
-on = "scanner.force_update"
-
+# Show the new version and follow the engine reload right away.
 [[interactions.steps]]
 type = "execute_function"
 key = "store.data.database_status"
 returnType = "json"
 errorKey = "store.data.database_status.error"
-fn = "db_update"
+fn = "db_state"
 
 # =========================
 # Quarantine function Interactions
