@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { usePlugins } from "@/bindings/PluginContext";
 import type { PluginManifest } from "@/bindings/PluginContext";
+import { createPendingRequest, initializeRequestManager } from "@/services/requestManager";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -213,7 +214,10 @@ export function SchedulerSettings() {
   const refreshFunctionCatalog = useCallback(async () => {
     setIsFunctionCatalogLoading(true);
     try {
-      await invoke("refresh_plugin");
+      await initializeRequestManager();
+      const { requestId, promise } = createPendingRequest<DaemonPluginInfo[]>();
+      await invoke("refresh_plugin", { requestId });
+      await promise;
     } catch (error) {
       setPageError(errorMessage(error));
       setIsFunctionCatalogLoading(false);

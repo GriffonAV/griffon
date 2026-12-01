@@ -90,16 +90,6 @@ export function rejectPendingRequest(request_id: number, reason: unknown) {
     );
 }
 
-export async function initializeRequestManager() {
-
-    if (initialized) {
-        return;
-    }
-
-    initialized = true;
-
-    await listen("plugin-call-result", (event) => {
-        const { request_id, ok, output } = event.payload as any;
 async function registerListeners(): Promise<void> {
     await Promise.all([
         listen<PluginCallEvent>("plugin-call-result", ({ payload }) => {

@@ -1,7 +1,6 @@
 use ipc_protocol::ipc_payload_interface::{
-    alloc_request_id, ScheduleDefinition,
     parse_uuid_16, recv_interface_response, send_interface_request, InterfaceRequest,
-    InterfaceResponse,
+    InterfaceResponse, ScheduleDefinition,
 };
 use serde::Deserialize;
 use serde::Serialize;
@@ -627,9 +626,18 @@ fn run_reader_loop(mut read_sock: UnixStream, app_handle: tauri::AppHandle) {
                         );
                     }
                     InterfaceResponse::Error {
-                        request_id: _,
-                        message: _,
-                    } => {}
+                        request_id,
+                        message,
+                    } => {
+                        LOGGER_NETWORK.error(&message);
+                        let _ = app_handle.emit(
+                            "plugin-error",
+                            serde_json::json!({
+                                "request_id": request_id,
+                                "message": message
+                            }),
+                        );
+                    }
                     InterfaceResponse::CallResult {
                         request_id,
                         ok,
@@ -638,47 +646,7 @@ fn run_reader_loop(mut read_sock: UnixStream, app_handle: tauri::AppHandle) {
                         let _ = app_handle.emit("plugin-call-result", serde_json::json!({ "request_id": request_id, "ok": ok, "output": output }));
                     }
                 }
-                InterfaceResponse::Ok { request_id: _ } => {}
-                InterfaceResponse::CallAccepted { request_id: _ } => {}
-                InterfaceResponse::Plugins {
-                    request_id,
-                    plugins,
-                } => {
-                    let _ = app_handle.emit(
-                        "plugins-updated",
-                        serde_json::json!({
-                            "request_id": request_id,
-                            "plugins": plugins,
-                        }),
-                    );
-                }
-                InterfaceResponse::Error {
-                    request_id,
-                    message,
-                } => {
-                    LOGGER_NETWORK.error(&message);
-                    let _ = app_handle.emit(
-                        "plugin-error",
-                        serde_json::json!({
-                            "request_id": request_id,
-                            "message": message
-                        }),
-                    );
-                }
-                InterfaceResponse::CallResult {
-                    request_id,
-                    ok,
-                    output,
-                } => {
-                    let _ = app_handle.emit(
-                        "plugin-call-result",
-                        serde_json::json!({
-                            "request_id": request_id,
-                            "ok": ok, "output": output
-                        }),
-                    );
-                }
-            },
+            }
             Err(e) => {
                 let error_msg = format!("Reader thread stopped, failed to receive response: {}", e);
                 LOGGER_NETWORK.error(&error_msg);
@@ -731,7 +699,7 @@ fn main() {
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
-        .manage(DaemonConnection(Mutex::new(None), Mutex::new(0)))
+        .manage(DaemonConnection(Mutex::new(None)))
         .manage(SchedulerRequestIds(Mutex::new(HashSet::new())))
         .setup(|app| {
             let app_handle = app.handle().clone();
