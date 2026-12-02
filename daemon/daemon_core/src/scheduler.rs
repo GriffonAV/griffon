@@ -286,6 +286,8 @@ fn remap_weekly_pending(
 
 const MAX_SCHEDULES: usize = 100;
 const MAX_OCCURRENCE_KEY_BYTES: usize = 64;
+// The GUI detects truncated results with the same limit:
+// keep SCHEDULED_MESSAGE_LIMIT_BYTES in gui/src/lib/scheduledResult.ts in sync.
 const MAX_MESSAGE_BYTES: usize = 4 * 1024;
 // A JSON string may escape each message byte as six bytes. Keep enough room
 // for 100 maximal schedules even at that expansion, and reject unbounded input.

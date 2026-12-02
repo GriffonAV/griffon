@@ -27,7 +27,17 @@ type ScanData = {
 
 export default function ScannerTable({ element, store = {}, onAction }: Props) {
   const scan_result = resolveFromPath(element.scan_result, { store })
-  const scanData: ScanData = scan_result ? JSON.parse(scan_result) : {};
+  let scanData: ScanData;
+  try {
+    scanData = scan_result ? JSON.parse(scan_result) : {};
+  } catch {
+    // An unreadable result must not take down the page that renders it.
+    return (
+      <p id={element.id} role="alert" className="text-sm text-destructive">
+        The scan result could not be read, so no threats can be listed.
+      </p>
+    );
+  }
   const rows: Threat[] = scanData.threats;
 
   return (

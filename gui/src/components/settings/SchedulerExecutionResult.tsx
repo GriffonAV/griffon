@@ -3,6 +3,10 @@ import { invoke } from "@tauri-apps/api/core";
 import type { PluginManifest } from "@/bindings/PluginContext";
 import GriffonElementRenderer from "@/renderer/GriffonElementRenderer";
 import type { ScheduleDto } from "@/services/schedulerService";
+import {
+  SCHEDULED_MESSAGE_LIMIT_BYTES,
+  scheduledResultStatus,
+} from "@/lib/scheduledResult";
 
 type ManifestElement = PluginManifest["ui"]["sections"][number]["contents"][number];
 
@@ -102,6 +106,11 @@ function SchedulerResultBody({
   pluginName?: string;
 }) {
   const message = schedule.last_execution?.message ?? "";
+  const resultStatus = scheduledResultStatus(message);
+  // Only a complete result may be shown in the plugin's own result view;
+  // anything else is displayed as plain text with an explanation.
+  const canUseResultView =
+    schedule.last_execution?.outcome === "Succeeded" && resultStatus === "complete";
   const [manifest, setManifest] = useState<PluginManifest | null>(null);
   const [manifestError, setManifestError] = useState(false);
 
@@ -110,7 +119,7 @@ function SchedulerResultBody({
     setManifest(null);
     setManifestError(false);
 
-    if (schedule.last_execution?.outcome !== "Succeeded" || !pluginName) {
+    if (!canUseResultView || !pluginName) {
       return () => {
         active = false;
       };
@@ -127,13 +136,28 @@ function SchedulerResultBody({
     return () => {
       active = false;
     };
-  }, [pluginName, schedule.last_execution?.outcome]);
+  }, [pluginName, canUseResultView]);
 
   if (!message) {
     return <p className="text-sm text-muted-foreground">No result message was returned.</p>;
   }
 
-  if (schedule.last_execution?.outcome === "Succeeded" && manifest) {
+  if (resultStatus !== "complete") {
+    return (
+      <div className="space-y-2">
+        <p role="alert" className="text-sm text-destructive">
+          {resultStatus === "truncated"
+            ? `This result exceeded the ${SCHEDULED_MESSAGE_LIMIT_BYTES / 1024} KiB stored for scheduled runs and is incomplete. Run the function from the plugin page to see the full result.`
+            : "This result is not valid JSON and cannot be shown in the plugin's result view."}
+        </p>
+        <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/50 p-3 font-mono text-xs [overflow-wrap:anywhere]">
+          {message}
+        </pre>
+      </div>
+    );
+  }
+
+  if (canUseResultView && manifest) {
     const result = findResultElement(manifest, schedule.definition.function_name);
     if (result) {
       const store = JSON.parse(JSON.stringify(manifest.store ?? {})) as Record<string, unknown>;
@@ -145,7 +169,7 @@ function SchedulerResultBody({
     }
   }
 
-  if (schedule.last_execution?.outcome === "Succeeded" && pluginName && !manifest && !manifestError) {
+  if (canUseResultView && pluginName && !manifest && !manifestError) {
     return <p role="status" className="text-sm text-muted-foreground">Loading the plugin result view…</p>;
   }
 
