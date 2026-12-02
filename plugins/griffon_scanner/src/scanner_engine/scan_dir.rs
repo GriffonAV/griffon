@@ -3,7 +3,7 @@ use std::path::Path;
 use rayon::iter::{ParallelBridge, ParallelIterator};
 use walkdir::{DirEntry, WalkDir};
 
-use crate::scanner_engine::{ScanEngine, data_type::FileResult};
+use crate::scanner_engine::{ScanEngine, data_type::FileResult, scanargs::ThreadMode};
 
 fn is_valid_entry(entry: &DirEntry) -> bool {
     let path = entry.path();
@@ -41,7 +41,7 @@ fn is_valid_entry(entry: &DirEntry) -> bool {
 
 impl ScanEngine {
     pub fn scan_dir(&self, root: &Path) -> Vec<FileResult> {
-        if self.scan_args.threads != "off" {
+        if !matches!(self.scan_args.thread_mode(), Ok(ThreadMode::Off)) {
             self.scan_dir_parallel(root)
         } else {
             self.scan_dir_sequential(root)

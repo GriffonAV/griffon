@@ -13,7 +13,7 @@ use plugin_sdk::{PluginRouter, export_plugin};
 use serde::{Deserialize, Serialize};
 
 use crate::scanner_engine::ScanEngine;
-use crate::scanner_engine::scanargs::{PrepArgs, ScanArgs};
+use crate::scanner_engine::scanargs::{PrepArgs, ScanArgs, ThreadMode};
 use crate::scanner_engine::yara_engine::threat_category::ThreatCategory;
 use crate::scanner_quarantine::Quarantine;
 use crate::scanner_updater::ScannerUpdater;
@@ -332,6 +332,17 @@ pub struct ScanOptions {
     #[serde(default)]
     threats: Vec<String>,
 }
+
+fn gui_thread_setting(threading: &str, threads: &str) -> Result<String, String> {
+    match threading.trim().to_ascii_lowercase().as_str() {
+        "" | "auto" => Ok("auto".into()),
+        "max" => Ok("max".into()),
+        "off" => Ok("off".into()),
+        "custom" => ThreadMode::fixed(threads).map(|_| threads.trim().to_string()),
+        other => Err(format!("Unknown thread mode '{other}'")),
+    }
+}
+
 #[derive(Deserialize)]
 struct PathTarget {
     paths: Vec<String>,
@@ -386,6 +397,7 @@ fn build_router() -> PluginRouter {
             "scan",
             |opts: ScanOptions| -> Result<GuiScanResponse, String> {
                 let paths = resolve_scan_paths(&opts.paths)?;
+                let threads = gui_thread_setting(&opts.threading, &opts.threads)?;
 
                 if let Some(status) = engine_not_ready() {
                     return Err(status.message);
@@ -398,8 +410,7 @@ fn build_router() -> PluginRouter {
                     archives: opts.archive,
                     recursive: opts.folder,
                     paths,
-                    threads: opts.threading,
-                    nb_threads: opts.threads.parse::<u32>().unwrap_or(1),
+                    threads,
                     include: opts
                         .threats
                         .iter()
@@ -409,7 +420,7 @@ fn build_router() -> PluginRouter {
                     yara_only: false,
                 };
 
-                let report = engine.scan(&scanargs);
+                let report = engine.scan(&scanargs)?;
 
                 let mut gui_threats: Vec<GuiThreat> = report
                     .results
@@ -769,6 +780,28 @@ mod router_tests {
         assert_eq!(opts.paths, ["a"]);
         assert!(!opts.archive && !opts.folder);
         assert!(opts.threading.is_empty() && opts.threads.is_empty() && opts.threats.is_empty());
+    }
+
+    #[test]
+    fn gui_thread_setting_maps_select_and_input() {
+        assert_eq!(gui_thread_setting("", "1").unwrap(), "auto");
+        assert_eq!(gui_thread_setting("auto", "8").unwrap(), "auto");
+        assert_eq!(gui_thread_setting("max", "1").unwrap(), "max");
+        assert_eq!(gui_thread_setting("off", "1").unwrap(), "off");
+        assert_eq!(gui_thread_setting("custom", " 4 ").unwrap(), "4");
+    }
+
+    #[test]
+    fn gui_thread_setting_rejects_invalid_custom_values() {
+        for bad in ["", "0", "abc", "257"] {
+            let err = gui_thread_setting("custom", bad).unwrap_err();
+            assert!(err.contains("Invalid thread number"), "{bad:?}: {err}");
+        }
+        assert!(
+            gui_thread_setting("turbo", "1")
+                .unwrap_err()
+                .contains("Unknown thread mode")
+        );
     }
 
     /// Fresh directory under the system temp dir, removed on drop.
