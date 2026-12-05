@@ -7,6 +7,27 @@ import { createPendingRequest, initializeRequestManager } from "@/services/reque
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import SchedulerExecutionResult from "@/components/settings/SchedulerExecutionResult";
 import {
   deleteSchedule,
@@ -21,17 +42,15 @@ import type {
 } from "@/services/schedulerService";
 
 const WEEKDAYS = [
-  { value: 1, label: "Monday" },
-  { value: 2, label: "Tuesday" },
-  { value: 3, label: "Wednesday" },
-  { value: 4, label: "Thursday" },
-  { value: 5, label: "Friday" },
-  { value: 6, label: "Saturday" },
-  { value: 7, label: "Sunday" },
+  { value: 1, label: "Monday", short: "Mon" },
+  { value: 2, label: "Tuesday", short: "Tue" },
+  { value: 3, label: "Wednesday", short: "Wed" },
+  { value: 4, label: "Thursday", short: "Thu" },
+  { value: 5, label: "Friday", short: "Fri" },
+  { value: 6, label: "Saturday", short: "Sat" },
+  { value: 7, label: "Sunday", short: "Sun" },
 ];
 
-const selectClassName =
-  "h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const fieldClassName = "flex flex-col gap-2";
 const labelClassName = "text-sm font-medium";
 const helperClassName = "text-xs leading-5 text-muted-foreground";
@@ -181,6 +200,7 @@ export function SchedulerSettings() {
   const [busyScheduleId, setBusyScheduleId] = useState<string | null>(null);
   const [payloadTemplate, setPayloadTemplate] = useState<Record<string, unknown> | null>(null);
   const [isPayloadTemplateLoading, setIsPayloadTemplateLoading] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<ScheduleDto | null>(null);
 
   const selectedPlugin = plugins.find(
     (plugin) => normalizeUuid(plugin.uuid) === normalizeUuid(editor.pluginUuid),
@@ -349,12 +369,10 @@ export function SchedulerSettings() {
     setPageError("");
   };
 
-  const handleWeekdayChange = (weekday: number, checked: boolean) => {
+  const handleWeekdaysChange = (values: string[]) => {
     setEditor((current) => ({
       ...current,
-      weekdays: checked
-        ? [...current.weekdays, weekday].sort((left, right) => left - right)
-        : current.weekdays.filter((day) => day !== weekday),
+      weekdays: values.map(Number).sort((left, right) => left - right),
     }));
     setFieldErrors((current) => ({ ...current, weekdays: "" }));
   };
@@ -470,9 +488,7 @@ export function SchedulerSettings() {
   };
 
   const handleDelete = async (schedule: ScheduleDto) => {
-    if (!window.confirm(`Delete the schedule for ${schedule.definition.function_name}?`)) {
-      return;
-    }
+    setPendingDelete(null);
     setBusyScheduleId(schedule.id);
     setPageError("");
     try {
@@ -487,8 +503,8 @@ export function SchedulerSettings() {
   };
 
   return (
-    <section className="w-full rounded-md border border-border bg-card p-4 shadow-sm sm:p-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+    <section className="flex min-h-0 w-full flex-1 flex-col rounded-md border border-border bg-card p-4 text-card-foreground shadow-sm sm:p-6">
+      <div className="flex shrink-0 flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
             Run an exposed extension function on selected weekdays or at a repeating interval.
@@ -510,14 +526,14 @@ export function SchedulerSettings() {
       </div>
 
       {pageError && (
-        <p role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+        <p role="alert" className="mt-4 shrink-0 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
           {pageError}
         </p>
       )}
 
-      <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(18rem,0.8fr)]">
-        <div className="min-w-0">
-          <div className="flex items-center justify-between gap-3">
+      <div className="mt-6 grid min-h-0 flex-1 grid-cols-1 gap-6 overflow-y-auto xl:grid-cols-[minmax(0,1.4fr)_minmax(18rem,0.8fr)] xl:grid-rows-[minmax(0,1fr)] xl:overflow-hidden">
+        <div className="flex min-w-0 flex-col xl:min-h-0">
+          <div className="flex shrink-0 items-center justify-between gap-3">
             <h3 className="text-base font-semibold">Recurring schedules</h3>
             <span className="text-sm text-muted-foreground">{schedules.length} / 100</span>
           </div>
@@ -529,7 +545,7 @@ export function SchedulerSettings() {
               No schedules yet. Create a recurring schedule using the form.
             </div>
           ) : (
-            <ul className="mt-4 flex flex-col gap-3">
+            <ul className="mt-4 flex flex-col gap-3 xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:pr-2">
               {schedules.map((schedule) => {
                 const schedulePluginUuid = schedule.definition.plugin_uuid
                   .map((byte) => byte.toString(16).padStart(2, "0"))
@@ -580,7 +596,7 @@ export function SchedulerSettings() {
                         <Button type="button" variant="outline" disabled={busy || isSaving} onClick={() => void handleToggle(schedule)}>
                           {busy ? "Saving…" : schedule.enabled ? "Pause" : "Enable"}
                         </Button>
-                        <Button type="button" variant="destructive" disabled={busy || isSaving} onClick={() => void handleDelete(schedule)}>
+                        <Button type="button" variant="destructive" disabled={busy || isSaving} onClick={() => setPendingDelete(schedule)}>
                           Delete
                         </Button>
                       </div>
@@ -592,7 +608,7 @@ export function SchedulerSettings() {
           )}
         </div>
 
-        <form onSubmit={handleSubmit} className="min-w-0 rounded-md border border-border p-4 sm:p-5" noValidate>
+        <form onSubmit={handleSubmit} className="min-w-0 rounded-md border border-border p-4 sm:p-5 xl:min-h-0 xl:overflow-y-auto" noValidate>
           <div className="flex items-center justify-between gap-3">
             <h3 className="text-base font-semibold">{editor.id ? "Edit schedule" : "Create schedule"}</h3>
             {editor.id && (
@@ -604,15 +620,13 @@ export function SchedulerSettings() {
 
           <div className="mt-4 flex flex-col gap-4">
             <div className={fieldClassName}>
-              <label htmlFor="schedule-plugin" className={labelClassName}>Extension</label>
-              <select
-                id="schedule-plugin"
-                className={selectClassName}
+              <Label htmlFor="schedule-plugin">Extension</Label>
+              <Select
                 value={editor.pluginUuid}
-                onChange={(event) => {
+                onValueChange={(value) => {
                   setEditor((current) => ({
                     ...current,
-                    pluginUuid: event.target.value,
+                    pluginUuid: value,
                     functionName: "",
                     argsText: "[]",
                   }));
@@ -622,59 +636,73 @@ export function SchedulerSettings() {
                     functionName: "",
                   }));
                 }}
-                aria-invalid={Boolean(fieldErrors.pluginUuid)}
-                aria-describedby={fieldErrors.pluginUuid ? "schedule-plugin-error" : undefined}
                 disabled={isSaving}
               >
-                <option value="">Choose an extension</option>
-                {plugins.map((plugin) => (
-                  <option
-                    key={plugin.uuid}
-                    value={normalizeUuid(plugin.uuid)}
-                    disabled={!functionCatalog[normalizeUuid(plugin.uuid)]?.enabled}
-                  >
-                    {plugin.display_name}
-                    {!functionCatalog[normalizeUuid(plugin.uuid)]?.enabled ? " (enable to schedule)" : ""}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger
+                  id="schedule-plugin"
+                  className="w-full"
+                  aria-invalid={Boolean(fieldErrors.pluginUuid)}
+                  aria-describedby={fieldErrors.pluginUuid ? "schedule-plugin-error" : undefined}
+                >
+                  <SelectValue placeholder="Choose an extension" />
+                </SelectTrigger>
+                <SelectContent>
+                  {plugins.map((plugin) => (
+                    <SelectItem
+                      key={plugin.uuid}
+                      value={normalizeUuid(plugin.uuid)}
+                      disabled={!functionCatalog[normalizeUuid(plugin.uuid)]?.enabled}
+                    >
+                      {plugin.display_name}
+                      {!functionCatalog[normalizeUuid(plugin.uuid)]?.enabled ? " (enable to schedule)" : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               {fieldErrors.pluginUuid && <p id="schedule-plugin-error" className="text-sm text-destructive">{fieldErrors.pluginUuid}</p>}
             </div>
 
             <div className={fieldClassName}>
-              <label htmlFor="schedule-function" className={labelClassName}>Exposed function</label>
-              <select
-                id="schedule-function"
-                className={selectClassName}
+              <Label htmlFor="schedule-function">Exposed function</Label>
+              <Select
                 value={editor.functionName}
-                onChange={(event) => {
+                onValueChange={(value) => {
                   setEditor((current) => ({
                     ...current,
-                    functionName: event.target.value,
+                    functionName: value,
                     argsText: "[]",
                   }));
                   setFieldErrors((current) => ({ ...current, functionName: "" }));
                 }}
-                aria-invalid={Boolean(fieldErrors.functionName)}
-                aria-describedby="schedule-function-help schedule-function-error"
                 disabled={isSaving || isFunctionCatalogLoading || !selectedPluginCatalog?.enabled}
               >
-                <option value="">
-                  {isFunctionCatalogLoading
-                    ? "Loading exposed functions…"
-                    : selectedPluginCatalog?.enabled
-                      ? "Choose a function"
-                      : "Choose an enabled extension first"}
-                </option>
-                {editor.functionName && !selectedPluginCatalog?.functions.includes(editor.functionName) && (
-                  <option value={editor.functionName} disabled>
-                    {editor.functionName} (no longer exposed)
-                  </option>
-                )}
-                {selectedPluginCatalog?.functions.map((functionName) => (
-                  <option key={functionName} value={functionName}>{functionName}</option>
-                ))}
-              </select>
+                <SelectTrigger
+                  id="schedule-function"
+                  className="w-full"
+                  aria-invalid={Boolean(fieldErrors.functionName)}
+                  aria-describedby="schedule-function-help schedule-function-error"
+                >
+                  <SelectValue
+                    placeholder={
+                      isFunctionCatalogLoading
+                        ? "Loading exposed functions…"
+                        : selectedPluginCatalog?.enabled
+                          ? "Choose a function"
+                          : "Choose an enabled extension first"
+                    }
+                  />
+                </SelectTrigger>
+                <SelectContent>
+                  {editor.functionName && !selectedPluginCatalog?.functions.includes(editor.functionName) && (
+                    <SelectItem value={editor.functionName} disabled>
+                      {editor.functionName} (no longer exposed)
+                    </SelectItem>
+                  )}
+                  {selectedPluginCatalog?.functions.map((functionName) => (
+                    <SelectItem key={functionName} value={functionName}>{functionName}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <p id="schedule-function-help" className={helperClassName}>
                 Choose from the functions exposed by the selected enabled extension.
               </p>
@@ -682,7 +710,7 @@ export function SchedulerSettings() {
             </div>
 
             <div className={fieldClassName}>
-              <label className={labelClassName}>Function inputs</label>
+              <p className={labelClassName}>Function inputs</p>
               {!editor.functionName ? (
                 <p id="schedule-args-help" className={helperClassName}>Choose a function to see its inputs.</p>
               ) : isPayloadTemplateLoading ? (
@@ -692,21 +720,19 @@ export function SchedulerSettings() {
                   <div className="flex flex-col gap-3">
                     {Object.entries(selectedPayload).map(([key, value], index) => (
                       <div key={key} className={fieldClassName}>
-                        <label htmlFor={`schedule-payload-${index}`} className="text-sm font-medium">
+                        <Label htmlFor={`schedule-payload-${index}`}>
                           {displayFieldName(key)}
-                        </label>
+                        </Label>
                         {typeof value === "boolean" ? (
-                          <label className="flex min-h-9 items-center gap-2 text-sm">
-                            <input
+                          <div className="flex min-h-9 items-center gap-2 text-sm">
+                            <Switch
                               id={`schedule-payload-${index}`}
-                              type="checkbox"
                               checked={value}
-                              onChange={(event) => handlePayloadFieldChange(key, event.target.checked)}
+                              onCheckedChange={(checked) => handlePayloadFieldChange(key, checked)}
                               disabled={isSaving}
-                              className="size-4 accent-primary"
                             />
-                            {value ? "On" : "Off"}
-                          </label>
+                            <span className="text-muted-foreground">{value ? "On" : "Off"}</span>
+                          </div>
                         ) : (
                           <Input
                             id={`schedule-payload-${index}`}
@@ -734,7 +760,7 @@ export function SchedulerSettings() {
                 )
               ) : (
                 <>
-                  <textarea
+                  <Textarea
                     id="schedule-args"
                     value={editor.argsText}
                     onChange={(event) => {
@@ -743,7 +769,7 @@ export function SchedulerSettings() {
                     }}
                     rows={4}
                     spellCheck={false}
-                    className="w-full resize-y rounded-md border border-input bg-background px-3 py-2 font-mono text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="resize-y font-mono"
                     aria-invalid={Boolean(fieldErrors.argsText)}
                     aria-describedby="schedule-args-help schedule-args-error"
                     disabled={isSaving}
@@ -757,44 +783,55 @@ export function SchedulerSettings() {
             </div>
 
             <div className={fieldClassName}>
-              <label htmlFor="schedule-type" className={labelClassName}>Repeat</label>
-              <select
-                id="schedule-type"
-                className={selectClassName}
+              <Label htmlFor="schedule-type">Repeat</Label>
+              <Select
                 value={editor.recurrenceKind}
-                onChange={(event) => setEditor((current) => ({ ...current, recurrenceKind: event.target.value as EditorState["recurrenceKind"] }))}
+                onValueChange={(value) => setEditor((current) => ({ ...current, recurrenceKind: value as EditorState["recurrenceKind"] }))}
                 disabled={isSaving}
               >
-                <option value="Weekly">On selected weekdays</option>
-                <option value="Interval">Every set number of minutes or hours</option>
-              </select>
+                <SelectTrigger id="schedule-type" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Weekly">On selected weekdays</SelectItem>
+                  <SelectItem value="Interval">Every set number of minutes or hours</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
             {editor.recurrenceKind === "Weekly" ? (
               <>
                 <fieldset className={fieldClassName}>
                   <legend className={labelClassName}>Weekdays</legend>
-                  <div className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2">
+                  <ToggleGroup
+                    type="multiple"
+                    variant="outline"
+                    spacing={2}
+                    value={editor.weekdays.map(String)}
+                    onValueChange={handleWeekdaysChange}
+                    disabled={isSaving}
+                    className="w-full flex-wrap"
+                  >
                     {WEEKDAYS.map((day) => (
-                      <label key={day.value} className="flex min-h-10 min-w-0 items-center gap-2 rounded-md border border-border px-2 py-2 text-sm">
-                        <input
-                          type="checkbox"
-                          checked={editor.weekdays.includes(day.value)}
-                          onChange={(event) => handleWeekdayChange(day.value, event.target.checked)}
-                          disabled={isSaving}
-                          className="size-4 accent-primary"
-                        />
-                        <span className="min-w-0 break-words">{day.label}</span>
-                      </label>
+                      <ToggleGroupItem
+                        key={day.value}
+                        value={String(day.value)}
+                        aria-label={day.label}
+                        title={day.label}
+                        className="flex-1 cursor-pointer data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"
+                      >
+                        {day.short}
+                      </ToggleGroupItem>
                     ))}
-                  </div>
+                  </ToggleGroup>
                   {fieldErrors.weekdays && <p role="alert" className="text-sm text-destructive">{fieldErrors.weekdays}</p>}
                 </fieldset>
                 <div className={fieldClassName}>
-                  <label htmlFor="schedule-time" className={labelClassName}>Local time</label>
+                  <Label htmlFor="schedule-time">Local time</Label>
                   <Input
                     id="schedule-time"
                     type="time"
+                    className="dark:[color-scheme:dark]"
                     value={editor.time}
                     onChange={(event) => {
                       setEditor((current) => ({ ...current, time: event.target.value }));
@@ -811,10 +848,11 @@ export function SchedulerSettings() {
             ) : (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                 <div className={fieldClassName}>
-                  <label htmlFor="schedule-every" className={labelClassName}>Repeat every</label>
+                  <Label htmlFor="schedule-every">Repeat every</Label>
                   <Input
                     id="schedule-every"
                     type="number"
+                    className="dark:[color-scheme:dark]"
                     min={1}
                     max={editor.intervalUnit === "Minutes" ? 10080 : 168}
                     step={1}
@@ -829,17 +867,20 @@ export function SchedulerSettings() {
                   />
                 </div>
                 <div className={fieldClassName}>
-                  <label htmlFor="schedule-unit" className={labelClassName}>Unit</label>
-                  <select
-                    id="schedule-unit"
-                    className={selectClassName}
+                  <Label htmlFor="schedule-unit">Unit</Label>
+                  <Select
                     value={editor.intervalUnit}
-                    onChange={(event) => setEditor((current) => ({ ...current, intervalUnit: event.target.value as EditorState["intervalUnit"] }))}
+                    onValueChange={(value) => setEditor((current) => ({ ...current, intervalUnit: value as EditorState["intervalUnit"] }))}
                     disabled={isSaving}
                   >
-                    <option value="Minutes">Minutes</option>
-                    <option value="Hours">Hours</option>
-                  </select>
+                    <SelectTrigger id="schedule-unit" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Minutes">Minutes</SelectItem>
+                      <SelectItem value="Hours">Hours</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
                 {fieldErrors.every && <p id="schedule-every-error" className="-mt-2 text-sm text-destructive sm:col-span-2">{fieldErrors.every}</p>}
               </div>
@@ -862,6 +903,35 @@ export function SchedulerSettings() {
           </div>
         </form>
       </div>
+
+      <AlertDialog
+        open={pendingDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this schedule?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The schedule for{" "}
+              <span className="font-mono text-foreground">{pendingDelete?.definition.function_name}</span>{" "}
+              will be removed and will no longer run. This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                if (pendingDelete) void handleDelete(pendingDelete);
+              }}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }

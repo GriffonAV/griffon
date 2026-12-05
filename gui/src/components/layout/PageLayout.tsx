@@ -14,7 +14,7 @@ interface PageProps {
   children?: React.ReactNode;
   navigation?: boolean;
   tabs?: string[];
-  mode?: "scroll" | "tabs"; // New prop to determine the behavior
+  mode?: "scroll" | "tabs" | "fill"; // New prop to determine the behavior
 }
 
 export const PageLayout: React.FC<PageProps> = ({
@@ -131,6 +131,8 @@ export const PageLayout: React.FC<PageProps> = ({
               {child}
             </div>
           ))
+        ) : mode === "fill" ? (
+          children
         ) : (
           // Render only the active child for tab mode
           React.Children.toArray(children)[activeTab]
