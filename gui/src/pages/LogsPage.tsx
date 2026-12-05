@@ -134,9 +134,9 @@ export default function LogsPage() {
                 });
 
                 return (
-                    <div key={tabName} title={tabName} className="mt-2 w-full h-full">
+                    <div key={tabName} title={tabName} className="flex w-full flex-1 min-h-0 flex-col">
                         <NoPluginLayout>
-                            <section className="flex flex-col h-[calc(100vh-9.5rem)] w-full rounded-md border border-border bg-card shadow-sm overflow-hidden">
+                            <section className="flex flex-col flex-1 min-h-0 w-full rounded-md border border-border bg-card shadow-sm overflow-hidden">
 
                                 <div className="shrink-0 p-4 border-b border-border flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between bg-muted/10">
                                     <div className="flex items-center gap-4">

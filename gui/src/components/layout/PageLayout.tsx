@@ -116,7 +116,7 @@ export const PageLayout: React.FC<PageProps> = ({
       {/* Main Content Area */}
       <main
         ref={mainRef}
-        className={`flex flex-col m-2 mt-6 flex-1 overflow-auto sm:px-0 md:px-7 lg:px-36 gap-4 ${mode === "scroll" ? `items-start ${navigation && tabs ? "pb-[50vh]" : ""}` : "items-center"}`}
+        className={`flex flex-col m-2 ${navigation && tabs ? "" : "mt-6"} flex-1 overflow-auto sm:px-0 md:px-7 lg:px-36 gap-4 ${mode === "scroll" ? `items-start ${navigation && tabs ? "pb-[50vh]" : ""}` : "items-center"}`}
       >
         {mode === "scroll" ? (
           // Render all children, wrapped in refs for scrolling
