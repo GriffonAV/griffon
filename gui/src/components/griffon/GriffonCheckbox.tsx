@@ -4,16 +4,23 @@ import type { GriffonActionHandler, CheckboxElement } from "@/components/types";
 type Props = {
   element: CheckboxElement;
   onAction?: GriffonActionHandler;
+  boundValue?: unknown;
+  onBoundChange?: (value: unknown) => void;
 };
 
-export default function GriffonCheckbox({ element, onAction }: Props) {
+export default function GriffonCheckbox({ element, onAction, boundValue, onBoundChange }: Props) {
+  const checkedProps = onBoundChange
+    ? { checked: boundValue === true }
+    : { defaultChecked: !!element.checked };
+
   return (
     <div id={element.id} className="flex items-start gap-3">
       <Checkbox
         id={`${element.id}-checkbox`}
-        defaultChecked={!!element.checked}
+        {...checkedProps}
         disabled={element.disabled}
         onCheckedChange={(checked) => {
+          onBoundChange?.(checked === true);
           if (element.action && onAction) {
             onAction(element.action, {
               ...element,

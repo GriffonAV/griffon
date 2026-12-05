@@ -14,24 +14,28 @@ interface GriffonFileSelectProps {
     action?: string;
     [key: string]: any;
   };
-  store?: Record<string, any>;
   onAction?: (action: string, event?: any) => void;
+  boundValue?: unknown;
+  onBoundChange?: (value: unknown) => void;
 }
 
 export default function GriffonFileSelect({
   element,
-  store = {},
   onAction,
+  boundValue,
+  onBoundChange,
 }: GriffonFileSelectProps) {
   const selectedPath =
-    typeof element.bind === "string" ? store[element.bind] : undefined;
+    boundValue === undefined || boundValue === null ? undefined : String(boundValue);
 
   function handleChange(event: React.ChangeEvent<HTMLInputElement>) {
     const files = event.target.files;
     const file = files?.[0];
-      
+
     if (!file) return;
-    
+
+    onBoundChange?.(file.name);
+
     if (element.action) {
       onAction?.(element.action, {
         source: element.id,
@@ -72,8 +76,6 @@ export default function GriffonFileSelect({
           {element.button_label ?? "Browse"}
         </Button>
       </div>
-
-      TEST
 
       <input
         id={element.id}

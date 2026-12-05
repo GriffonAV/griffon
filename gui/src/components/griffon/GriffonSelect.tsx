@@ -10,9 +10,15 @@ import type { GriffonActionHandler, SelectElement } from "@/components/types";
 type Props = {
   element: SelectElement;
   onAction?: GriffonActionHandler;
+  boundValue?: unknown;
+  onBoundChange?: (value: unknown) => void;
 };
 
-export default function GriffonSelect({ element, onAction }: Props) {
+export default function GriffonSelect({ element, onAction, boundValue, onBoundChange }: Props) {
+  const valueProps = onBoundChange
+    ? { value: boundValue === undefined || boundValue === null ? "" : String(boundValue) }
+    : { defaultValue: element.value };
+
   return (
     <div id={element.id} className="flex flex-col gap-2">
       {element.label ? (
@@ -22,9 +28,10 @@ export default function GriffonSelect({ element, onAction }: Props) {
       ) : null}
 
       <Select
-        defaultValue={element.value}
+        {...valueProps}
         disabled={element.disabled}
         onValueChange={(value) => {
+          onBoundChange?.(value);
           if (element.action && onAction) {
             onAction(element.action, {
               ...element,

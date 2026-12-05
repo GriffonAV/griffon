@@ -16,6 +16,10 @@ export type BaseElement = {
   id?: string;
   name?: string;
   bind?: string;
+  call?: string;
+  args?: string | string[];
+  result?: string;
+  error?: string;
   visible_if?: string;
   disabled_if?: string;
 };

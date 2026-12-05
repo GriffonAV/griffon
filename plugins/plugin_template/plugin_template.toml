@@ -1,22 +1,20 @@
-# Griffon Plugin Manifest: File Picker Demo
+# Griffon Plugin Manifest: Template
 [plugin]
 name = "Plugin Template"
 id = "d0c90f71-b15c-4b7d-afb0-033316c871f9"
 version = "1.0.0"
 author = "Raphael"
-description = "Demonstrates the select_file component"
+description = "Demonstrates bind and call"
 uuid = "d0c90f71-b15c-4b7d-afb0-033316c871f9"
 tabs = ["main"]
 
-[store]
-
 [store.data]
 selected_file = ""
+verbose = false
+error = ""
 
-[store.ui]
-status = "No file selected"
-selected_file = ""
-
+[store.data.result]
+message = "Not started"
 
 [ui]
 
@@ -37,43 +35,39 @@ name = "Configuration File"
 placeholder = "Choose a file..."
 button_label = "Browse"
 accept = ".toml,.json,.yaml,.yml"
-bind = "selected_file"
-action = "file.selected"
+bind = "data.selected_file"
 
 [[ui.sections.contents]]
 type = "text"
 id = "selected_file_label"
-name = "Selected: {{ui.selected_file}}"
+name = "Selected: {{data.selected_file}}"
 variant = "body"
 
 [[ui.sections.contents]]
+type = "switch"
+id = "verbose_switch"
+label = "Verbose"
+bind = "data.verbose"
+
+[[ui.sections.contents]]
+type = "row"
+id = "controls"
+gap = "sm"
+children = [
+  { type = "button", id = "start_bt", name = "Start", call = "start", result = "data.result", error = "data.error" },
+  { type = "button", id = "stop_bt", name = "Stop", call = "stop", result = "data.result", error = "data.error" },
+]
+
+[[ui.sections.contents]]
 type = "text"
-id = "file_status"
-name = "{{ui.status}}"
+id = "status"
+name = "{{data.result.message}}"
 variant = "caption"
 tone = "neutral"
 
 [[ui.sections.contents]]
-type = "button"
-id = "test_bt"
-name = "TEST BUTTON"
-action = "test_bt.pressed"
-
-[[interactions]]
-id = "handle_file_selected"
-on = "file.selected"
-
-[[interactions.steps]]
-type = "set"
-key = "data.selected_file"
-from = "event.value"
-
-[[interactions.steps]]
-type = "set"
-key = "ui.selected_file"
-from = "event.value"
-
-[[interactions.steps]]
-type = "set"
-key = "ui.status"
-value = "File selected"
+type = "text"
+id = "error"
+name = "{{data.error}}"
+variant = "caption"
+tone = "danger"

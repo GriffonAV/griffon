@@ -1,3 +1,6 @@
+import { useContext } from "react";
+import { resolveFromPath } from "@/lib/utils";
+import { GriffonRuntimeContext } from "@/renderer/griffonRuntime";
 import GriffonText from "@/components/griffon/GriffonText";
 import GriffonButton from "@/components/griffon/GriffonButton";
 import GriffonInput from "@/components/griffon/GriffonInput";
@@ -39,14 +42,25 @@ interface GriffonElementRendererProps {
 
 export default function GriffonElementRenderer({
   element,
-  store = {},
+  store,
   onAction,
 }: GriffonElementRendererProps) {
+  const runtime = useContext(GriffonRuntimeContext);
+  const resolvedStore = store ?? runtime?.store ?? {};
   const commonProps = {
     element,
-    store,
-    onAction,
+    store: resolvedStore,
+    onAction: onAction ?? runtime?.onAction,
   };
+
+  const bindPath = typeof element.bind === "string" ? element.bind : undefined;
+  const bindProps =
+    bindPath && runtime
+      ? {
+          boundValue: resolveFromPath(bindPath, { store: resolvedStore }),
+          onBoundChange: (value: unknown) => runtime.setBoundValue(bindPath, value),
+        }
+      : {};
 
   switch (element.type) {
     case "text":
@@ -74,19 +88,19 @@ export default function GriffonElementRenderer({
       return <GriffonBadge {...commonProps} />;
 
     case "checkbox":
-      return <GriffonCheckbox {...commonProps} />;
+      return <GriffonCheckbox {...commonProps} {...bindProps} />;
 
     case "input":
-      return <GriffonInput {...commonProps} />;
+      return <GriffonInput {...commonProps} {...bindProps} />;
 
     case "progress":
       return <GriffonProgress {...commonProps} />;
 
     case "select":
-      return <GriffonSelect {...commonProps} />;
+      return <GriffonSelect {...commonProps} {...bindProps} />;
 
     case "switch":
-      return <GriffonSwitch {...commonProps} />;
+      return <GriffonSwitch {...commonProps} {...bindProps} />;
 
     case "table":
       return <GriffonTable {...commonProps} />;
@@ -95,7 +109,7 @@ export default function GriffonElementRenderer({
       return <GriffonTabs {...commonProps} />;
 
     case "file_select":
-      return <GriffonFileSelect {...commonProps} />;
+      return <GriffonFileSelect {...commonProps} {...bindProps} />;
 
     case "file_select_button":
       return <GriffonFileSelectButton {...commonProps} />;

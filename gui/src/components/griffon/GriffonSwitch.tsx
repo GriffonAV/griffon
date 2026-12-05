@@ -4,9 +4,15 @@ import type { GriffonActionHandler, SwitchElement } from "@/components/types";
 type Props = {
   element: SwitchElement;
   onAction?: GriffonActionHandler;
+  boundValue?: unknown;
+  onBoundChange?: (value: unknown) => void;
 };
 
-export default function GriffonSwitch({ element, onAction }: Props) {
+export default function GriffonSwitch({ element, onAction, boundValue, onBoundChange }: Props) {
+  const checkedProps = onBoundChange
+    ? { checked: boundValue === true }
+    : { defaultChecked: !!element.checked };
+
   return (
     <div
       id={element.id}
@@ -20,9 +26,10 @@ export default function GriffonSwitch({ element, onAction }: Props) {
       </div>
 
       <Switch
-        defaultChecked={!!element.checked}
+        {...checkedProps}
         disabled={element.disabled}
         onCheckedChange={(checked) => {
+          onBoundChange?.(checked);
           if (element.action && onAction) {
             onAction(element.action, {
               ...element,

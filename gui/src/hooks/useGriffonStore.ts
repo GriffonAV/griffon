@@ -301,6 +301,22 @@ export function useGriffonStore(manifest: PluginManifest | null) {
         });
     }
 
+    function setBoundValue(path: string, value: unknown) {
+        const keys = storePathKeys(path);
+        if (!keys || setIn(storeRef.current, keys, value) === null) {
+            console.warn(`bind: path is not declared in [store] ("${path}")`);
+            return;
+        }
+
+        const write: StoreWrite = { keys, value, allowNewKey: false };
+        storeRef.current = replayWrites(storeRef.current, [write]);
+        setStore((prev) => {
+            const next = replayWrites(prev, [write]);
+            storeRef.current = next;
+            return next;
+        });
+    }
+
     function setValue(key: string, value: any) {
         setStore((prev) => {
             const next = { ...prev, [key]: value };
@@ -312,6 +328,7 @@ export function useGriffonStore(manifest: PluginManifest | null) {
     return {
         store,
         handleAction,
+        setBoundValue,
         setValue,
     };
 }
