@@ -2,6 +2,7 @@ pub mod paths;
 pub mod scanner_engine;
 pub mod scanner_quarantine;
 pub mod scanner_updater;
+pub mod threat_removal;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -12,7 +13,7 @@ use plugin_sdk::{PluginRouter, export_plugin};
 use serde::{Deserialize, Serialize};
 
 use crate::scanner_engine::ScanEngine;
-use crate::scanner_engine::scanargs::{PrepArgs, ScanArgs};
+use crate::scanner_engine::scanargs::{PrepArgs, ScanArgs, ThreadMode};
 use crate::scanner_engine::yara_engine::threat_category::ThreatCategory;
 use crate::scanner_quarantine::Quarantine;
 use crate::scanner_updater::ScannerUpdater;
@@ -112,6 +113,206 @@ impl Ack {
     }
 }
 
+/// Outcome of an action applied to several selected items.
+///
+/// `processed` lists the requested identifiers that were handled so clients
+/// can drop them from their views; `error` describes every item that failed.
+/// A call where every item fails is returned as a plugin error instead.
+#[derive(Serialize, Debug, PartialEq)]
+struct BatchOutcome {
+    message: String,
+    error: String,
+    processed: Vec<String>,
+}
+
+impl BatchOutcome {
+    fn from_parts(
+        verb: &str,
+        total: usize,
+        processed: Vec<String>,
+        failures: Vec<String>,
+    ) -> Result<Self, String> {
+        if processed.is_empty() {
+            return Err(format!(
+                "Failed to {verb} {total} file(s): {}",
+                failures.join("; ")
+            ));
+        }
+        let past = match verb {
+            "quarantine" => "Quarantined",
+            "delete" => "Deleted",
+            other => other,
+        };
+        let message = if failures.is_empty() {
+            format!("{past} {} file(s)", processed.len())
+        } else {
+            format!("{past} {} of {total} file(s)", processed.len())
+        };
+        Ok(Self {
+            message,
+            error: failures.join("; "),
+            processed,
+        })
+    }
+}
+
+/// Deduplicates a selection while keeping its order.
+fn unique_paths(paths: &[String]) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    paths
+        .iter()
+        .filter(|p| seen.insert(p.as_str()))
+        .cloned()
+        .collect()
+}
+
+fn quarantine_selection(q: &Quarantine, paths: &[String]) -> Result<BatchOutcome, String> {
+    let paths = unique_paths(paths);
+    if paths.is_empty() {
+        return Err("No paths provided for quarantine".into());
+    }
+    let mut processed = Vec::new();
+    let mut failures = Vec::new();
+    for path in &paths {
+        match q.quarantine_file(std::path::Path::new(path)) {
+            Ok(_) => processed.push(path.clone()),
+            Err(e) => failures.push(e),
+        }
+    }
+    BatchOutcome::from_parts("quarantine", paths.len(), processed, failures)
+}
+
+/// Permanently deletes the files behind the selected threat paths. Several
+/// members of one archive resolve to the same file, which is deleted once.
+fn delete_selection(paths: &[String]) -> Result<BatchOutcome, String> {
+    let paths = unique_paths(paths);
+    if paths.is_empty() {
+        return Err("No paths provided for delete".into());
+    }
+
+    let mut processed = Vec::new();
+    let mut failures = Vec::new();
+    // Resolve every target before deleting anything: once an archive is gone,
+    // its other members can no longer be resolved.
+    let mut targets: Vec<(PathBuf, Vec<String>)> = Vec::new();
+    for path in &paths {
+        match threat_removal::resolve_threat_target(std::path::Path::new(path)) {
+            Ok(target) => match targets.iter_mut().find(|(t, _)| *t == target) {
+                Some((_, group)) => group.push(path.clone()),
+                None => targets.push((target, vec![path.clone()])),
+            },
+            Err(e) => failures.push(format!("Failed to delete {path}: {e}")),
+        }
+    }
+
+    for (target, group) in targets {
+        match threat_removal::delete_threat_file(&target) {
+            Ok(_) => processed.extend(group),
+            Err(e) => failures.push(e),
+        }
+    }
+    BatchOutcome::from_parts("delete", paths.len(), processed, failures)
+}
+
+/// Threat rows in a stable order (path, then rule name, then severity), so that
+/// identical scans render identically whatever the scan thread scheduling.
+fn sort_threats(threats: &mut [GuiThreat]) {
+    threats.sort_by(|a, b| {
+        (a.path.as_str(), a.name.as_str(), a.severity.as_str()).cmp(&(
+            b.path.as_str(),
+            b.name.as_str(),
+            b.severity.as_str(),
+        ))
+    });
+}
+
+/// Local view of the signature database; never touches the network so the
+/// GUI can poll it while the engine reloads.
+#[derive(Serialize, Debug)]
+struct DatabaseStatus {
+    /// Engine state label (`stopped`, `loading`, `ready`, `error`).
+    state: String,
+    message: String,
+    /// Compiled YARA rules; only known once the engine is ready.
+    rules_count: Option<usize>,
+    /// Installed rules release, `None` when no rules are installed.
+    version: Option<String>,
+    release_date: Option<String>,
+    rules_dir: String,
+    /// Problem reading the installed release, empty otherwise.
+    error: String,
+}
+
+fn database_status() -> DatabaseStatus {
+    let state = ENGINE_STATE.load(Ordering::SeqCst);
+    let message = match state {
+        STATE_READY => "Engine is ready".to_string(),
+        STATE_LOADING => "Loading signatures...".to_string(),
+        STATE_ERROR => engine_error_message(),
+        _ => "Engine is not running".to_string(),
+    };
+    let rules_count = if state == STATE_READY {
+        ENGINE.lock().ok().and_then(|lock| {
+            lock.as_ref()
+                .and_then(|e| e.yara_rules.as_ref().map(|r| r.rule_count()))
+        })
+    } else {
+        None
+    };
+
+    let default_dir = paths::default_rules_dir();
+    // Read-only: do not create the directory just to report on it.
+    let rules_dir = default_dir.canonicalize().unwrap_or(default_dir);
+    let updater = ScannerUpdater {
+        rules_dir: rules_dir.clone(),
+    };
+    let (release, error) = match updater.local_release() {
+        Ok(release) => (release, String::new()),
+        Err(e) => (None, e),
+    };
+
+    DatabaseStatus {
+        state: engine_state_label(state).to_string(),
+        message,
+        rules_count,
+        version: release.as_ref().map(|r| r.version.clone()),
+        release_date: release.map(|r| r.release_date),
+        rules_dir: rules_dir.to_string_lossy().into_owned(),
+        error,
+    }
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+struct UpdateResult {
+    message: String,
+    error: String,
+    /// `false` when the installed rules were already the latest release.
+    updated: bool,
+    version: String,
+    release_date: String,
+}
+
+impl UpdateResult {
+    fn from_outcome(outcome: &scanner_updater::UpdateOutcome, reloading: bool) -> Self {
+        let release = &outcome.release;
+        let mut message = if outcome.updated {
+            format!("Rules updated to version {}", release.version)
+        } else {
+            format!("Rules are up to date (version {})", release.version)
+        };
+        if reloading {
+            message.push_str(". The engine is reloading signatures.");
+        }
+        Self {
+            message,
+            error: String::new(),
+            updated: outcome.updated,
+            version: release.version.clone(),
+            release_date: release.release_date.clone(),
+        }
+    }
+}
+
 #[derive(Deserialize)]
 pub struct ScanOptions {
     paths: Vec<String>,
@@ -131,6 +332,17 @@ pub struct ScanOptions {
     #[serde(default)]
     threats: Vec<String>,
 }
+
+fn gui_thread_setting(threading: &str, threads: &str) -> Result<String, String> {
+    match threading.trim().to_ascii_lowercase().as_str() {
+        "" | "auto" => Ok("auto".into()),
+        "max" => Ok("max".into()),
+        "off" => Ok("off".into()),
+        "custom" => ThreadMode::fixed(threads).map(|_| threads.trim().to_string()),
+        other => Err(format!("Unknown thread mode '{other}'")),
+    }
+}
+
 #[derive(Deserialize)]
 struct PathTarget {
     paths: Vec<String>,
@@ -146,7 +358,7 @@ struct QuarantineTarget {
 // Generic command registry
 // =========================================================
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug, PartialEq)]
 struct GuiThreat {
     path: String,
     name: String,
@@ -185,6 +397,7 @@ fn build_router() -> PluginRouter {
             "scan",
             |opts: ScanOptions| -> Result<GuiScanResponse, String> {
                 let paths = resolve_scan_paths(&opts.paths)?;
+                let threads = gui_thread_setting(&opts.threading, &opts.threads)?;
 
                 if let Some(status) = engine_not_ready() {
                     return Err(status.message);
@@ -197,8 +410,7 @@ fn build_router() -> PluginRouter {
                     archives: opts.archive,
                     recursive: opts.folder,
                     paths,
-                    threads: opts.threading,
-                    nb_threads: opts.threads.parse::<u32>().unwrap_or(1),
+                    threads,
                     include: opts
                         .threats
                         .iter()
@@ -208,9 +420,9 @@ fn build_router() -> PluginRouter {
                     yara_only: false,
                 };
 
-                let report = engine.scan(&scanargs);
+                let report = engine.scan(&scanargs)?;
 
-                let gui_threats: Vec<GuiThreat> = report
+                let mut gui_threats: Vec<GuiThreat> = report
                     .results
                     .iter()
                     .flat_map(|res| {
@@ -221,6 +433,7 @@ fn build_router() -> PluginRouter {
                         })
                     })
                     .collect();
+                sort_threats(&mut gui_threats);
 
                 Ok(GuiScanResponse {
                     message: format!(
@@ -238,74 +451,44 @@ fn build_router() -> PluginRouter {
         )
         .method(
             "db_state",
-            |_: NoParams| -> Result<serde_json::Value, String> {
-                if let Some(status) = engine_not_ready() {
-                    return Err(status.message);
-                }
-
-                let lock = ENGINE.lock().unwrap();
-                let engine = lock.as_ref().ok_or("Engine state is invalid")?;
-                let rules_count = engine.yara_rules.as_ref().map_or(0, |r| r.rule_count());
-
-                let update_status = match ScannerUpdater::with_default_dir()
-                    .and_then(|updater| updater.check_for_updates())
-                {
-                    Ok(msg) => msg,
-                    Err(e) => format!("Failed to check for updates: {e}"),
-                };
-
-                Ok(serde_json::json!({
-                    "ok": true,
-                    "message": format!("Engine is ready, {}.", update_status),
-                    "rules_count": rules_count,
-                }))
-            },
+            |_: NoParams| -> Result<DatabaseStatus, String> { Ok(database_status()) },
         )
-        .method("db_update", |_: NoParams| -> Result<Ack, String> {
+        .method("db_update", |_: NoParams| -> Result<UpdateResult, String> {
             let updater =
                 ScannerUpdater::with_default_dir().map_err(|e| format!("Update failed: {e}"))?;
-            updater
+            let outcome = updater
                 .update()
                 .map_err(|e| format!("Update failed: {e}"))?;
 
-            // Also restart after a failed start (e.g. fresh install without rules).
-            if matches!(
-                ENGINE_STATE.load(Ordering::SeqCst),
-                STATE_READY | STATE_ERROR
-            ) {
-                log::info!(
-                    "[LIBSCANNER] Signatures updated. Restarting engine to apply changes..."
-                );
+            // Reload when new rules were installed, and retry after a failed
+            // start (e.g. fresh install without rules) even if unchanged.
+            let state = ENGINE_STATE.load(Ordering::SeqCst);
+            let reload = (outcome.updated && state == STATE_READY) || state == STATE_ERROR;
+            if reload {
+                log::info!("[LIBSCANNER] Restarting engine to apply signatures...");
                 stop_engine();
                 std::thread::spawn(start_engine);
             }
 
-            Ok(Ack::ok(
-                "Rules updated successfully, Scanner will restart if it was running.",
-            ))
+            Ok(UpdateResult::from_outcome(&outcome, reload))
         })
-        .method("quarantine", |target: PathTarget| -> Result<Ack, String> {
-            let q = Quarantine::new(&Quarantine::default_dir())
-                .map_err(|e| format!("Failed to initialize quarantine: {e}"))?;
-            if target.paths.is_empty() {
-                return Err("No paths provided for quarantine".into());
-            }
-            let pathbufs = target.paths.iter().map(PathBuf::from).collect::<Vec<_>>();
-            q.quarantine_files(&pathbufs)
-                .map(|_| Ack::ok(format!("{} quarantined successfully", target.paths[0])))
-                .map_err(|e| e.to_string())
-        })
-        .method("delete", |target: PathTarget| -> Result<Ack, String> {
-            let q = Quarantine::new(&Quarantine::default_dir())
-                .map_err(|e| format!("Failed to initialize quarantine: {e}"))?;
-            if target.paths.is_empty() {
-                return Err("No paths provided for quarantine".into());
-            }
-            let pathbufs = target.paths.iter().map(PathBuf::from).collect::<Vec<_>>();
-            q.quarantine_files(&pathbufs)
-                .map(|_| Ack::ok(format!("{} quarantined successfully", target.paths[0])))
-                .map_err(|e| e.to_string())
-        })
+        .method(
+            "quarantine",
+            |target: PathTarget| -> Result<BatchOutcome, String> {
+                if target.paths.is_empty() {
+                    return Err("No paths provided for quarantine".into());
+                }
+                let q = Quarantine::new(&Quarantine::default_dir())
+                    .map_err(|e| format!("Failed to initialize quarantine: {e}"))?;
+                quarantine_selection(&q, &target.paths)
+            },
+        )
+        .method(
+            "delete",
+            |target: PathTarget| -> Result<BatchOutcome, String> {
+                delete_selection(&target.paths)
+            },
+        )
         .method(
             "q_list",
             |_: NoParams| -> Result<serde_json::Value, String> {
@@ -422,11 +605,12 @@ fn stop_engine() -> Ack {
 #[cfg(test)]
 mod router_tests {
     //! Router-level tests. They never start the engine, so ENGINE_STATE stays
-    //! `stopped` and tests can run in parallel. Quarantine methods are left out
-    //! because they write to the real default quarantine dir; tests/quarantine.rs
-    //! covers that logic directly.
+    //! `stopped` and tests can run in parallel. The `quarantine` router method
+    //! is left out because it writes to the real default quarantine dir; the
+    //! helpers it wraps are tested against temporary directories instead.
     use super::*;
     use serde_json::json;
+    use std::path::Path;
 
     fn call(method: &str, params: serde_json::Value) -> Result<serde_json::Value, (i32, String)> {
         build_router()
@@ -511,9 +695,41 @@ mod router_tests {
     }
 
     #[test]
-    fn db_state_requires_ready_engine() {
-        let (code, _) = call("db_state", json!(null)).unwrap_err();
-        assert_eq!(code, 1);
+    fn db_state_reports_local_status_while_engine_is_stopped() {
+        // The panel polls db_state: it must answer (offline) in every state
+        // instead of failing until the engine is ready.
+        let status = call("db_state", json!(null)).unwrap();
+        assert_eq!(status["state"], "stopped");
+        assert_eq!(status["message"], "Engine is not running");
+        assert!(status["rules_count"].is_null());
+        assert!(status["rules_dir"].as_str().is_some_and(|d| !d.is_empty()));
+        for key in ["version", "release_date", "error"] {
+            assert!(status.get(key).is_some(), "missing {key}");
+        }
+    }
+
+    #[test]
+    fn update_result_messages() {
+        use crate::scanner_updater::{RulesRelease, UpdateOutcome};
+        let outcome = |updated| UpdateOutcome {
+            updated,
+            release: RulesRelease {
+                version: "1.4.0".into(),
+                release_date: "2026-11-01".into(),
+            },
+        };
+
+        let r = UpdateResult::from_outcome(&outcome(true), true);
+        assert_eq!(
+            r.message,
+            "Rules updated to version 1.4.0. The engine is reloading signatures."
+        );
+        assert!(r.updated);
+        assert_eq!(r.release_date, "2026-11-01");
+
+        let r = UpdateResult::from_outcome(&outcome(false), false);
+        assert_eq!(r.message, "Rules are up to date (version 1.4.0)");
+        assert!(!r.updated);
     }
 
     #[test]
@@ -564,6 +780,201 @@ mod router_tests {
         assert_eq!(opts.paths, ["a"]);
         assert!(!opts.archive && !opts.folder);
         assert!(opts.threading.is_empty() && opts.threads.is_empty() && opts.threats.is_empty());
+    }
+
+    #[test]
+    fn gui_thread_setting_maps_select_and_input() {
+        assert_eq!(gui_thread_setting("", "1").unwrap(), "auto");
+        assert_eq!(gui_thread_setting("auto", "8").unwrap(), "auto");
+        assert_eq!(gui_thread_setting("max", "1").unwrap(), "max");
+        assert_eq!(gui_thread_setting("off", "1").unwrap(), "off");
+        assert_eq!(gui_thread_setting("custom", " 4 ").unwrap(), "4");
+    }
+
+    #[test]
+    fn gui_thread_setting_rejects_invalid_custom_values() {
+        for bad in ["", "0", "abc", "257"] {
+            let err = gui_thread_setting("custom", bad).unwrap_err();
+            assert!(err.contains("Invalid thread number"), "{bad:?}: {err}");
+        }
+        assert!(
+            gui_thread_setting("turbo", "1")
+                .unwrap_err()
+                .contains("Unknown thread mode")
+        );
+    }
+
+    /// Fresh directory under the system temp dir, removed on drop.
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(tag: &str) -> Self {
+            use std::sync::atomic::AtomicUsize;
+            static COUNTER: AtomicUsize = AtomicUsize::new(0);
+            let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+            let dir = std::env::temp_dir().join(format!(
+                "griffon_scanner_router_{tag}_{}_{n}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+        fn file(&self, name: &str, content: &[u8]) -> String {
+            let path = self.0.join(name);
+            std::fs::write(&path, content).unwrap();
+            path.to_string_lossy().into_owned()
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn delete_removes_file_permanently_without_quarantining() {
+        // Regression: `delete` used to route to quarantine.
+        let ws = TempDir::new("delete");
+        let target = ws.file("eicar.txt", b"threat");
+        let keep = ws.file("keep.txt", b"unrelated");
+
+        let out = call("delete", json!({ "paths": [target] })).unwrap();
+
+        assert_eq!(out["message"], "Deleted 1 file(s)");
+        assert_eq!(out["error"], "");
+        assert_eq!(out["processed"], json!([target]));
+        assert!(!Path::new(&target).exists());
+        assert_eq!(std::fs::read(&keep).unwrap(), b"unrelated");
+        // Nothing else (no quarantined copy or manifest) is left in the dir.
+        assert_eq!(std::fs::read_dir(&ws.0).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn delete_deduplicates_repeated_paths() {
+        let ws = TempDir::new("dedupe");
+        let target = ws.file("eicar.txt", b"threat");
+
+        let out = delete_selection(&[target.clone(), target.clone(), target.clone()]).unwrap();
+
+        assert_eq!(out.processed, [target]);
+        assert_eq!(out.error, "");
+    }
+
+    #[test]
+    fn delete_reports_partial_failure() {
+        let ws = TempDir::new("partial");
+        let target = ws.file("eicar.txt", b"threat");
+        let missing = ws.0.join("missing.txt").to_string_lossy().into_owned();
+
+        let out = delete_selection(&[target.clone(), missing.clone()]).unwrap();
+
+        assert_eq!(out.message, "Deleted 1 of 2 file(s)");
+        assert_eq!(out.processed, [target]);
+        assert!(out.error.contains(&missing), "{}", out.error);
+    }
+
+    #[test]
+    fn delete_fails_when_nothing_was_deleted() {
+        let ws = TempDir::new("allfail");
+        let missing = ws.0.join("missing.txt").to_string_lossy().into_owned();
+
+        let (code, msg) = call("delete", json!({ "paths": [missing] })).unwrap_err();
+        assert_eq!(code, 1);
+        assert!(msg.starts_with("Failed to delete 1 file(s)"), "{msg}");
+
+        let (_, msg) = call("delete", json!({ "paths": [] })).unwrap_err();
+        assert_eq!(msg, "No paths provided for delete");
+    }
+
+    #[test]
+    fn delete_resolves_archive_members_once() {
+        let ws = TempDir::new("archive");
+        let archive = ws.file("bundle.zip", b"zip");
+        let a = format!("{archive}/!/a.txt");
+        let b = format!("{archive}/!/nested.zip/!/b.txt");
+
+        let out = delete_selection(&[a.clone(), b.clone()]).unwrap();
+
+        assert_eq!(out.processed, [a, b]);
+        assert_eq!(out.error, "");
+        assert!(!Path::new(&archive).exists());
+    }
+
+    #[test]
+    fn delete_does_not_truncate_names_containing_bang() {
+        let ws = TempDir::new("bang");
+        let decoy = ws.file("hello", b"must survive");
+        let target = ws.file("hello!.txt", b"threat");
+        let missing = format!("{decoy}!missing");
+
+        delete_selection(std::slice::from_ref(&target)).unwrap();
+        assert!(!Path::new(&target).exists());
+
+        // A bare `!` is not an archive separator: never fall back to `hello`.
+        assert!(delete_selection(&[missing]).is_err());
+        assert_eq!(std::fs::read(&decoy).unwrap(), b"must survive");
+    }
+
+    #[test]
+    fn delete_refuses_symlinks_and_directories() {
+        let ws = TempDir::new("links");
+        let real = ws.file("real.txt", b"keep");
+        let link = ws.0.join("link.txt");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let dir = ws.0.join("subdir");
+        std::fs::create_dir(&dir).unwrap();
+
+        let link = link.to_string_lossy().into_owned();
+        let dir_s = dir.to_string_lossy().into_owned();
+        assert!(delete_selection(std::slice::from_ref(&link)).is_err());
+        assert!(delete_selection(&[dir_s]).is_err());
+
+        assert!(Path::new(&link).exists());
+        assert!(dir.is_dir());
+        assert_eq!(std::fs::read(&real).unwrap(), b"keep");
+    }
+
+    #[test]
+    fn quarantine_selection_reports_processed_paths() {
+        let ws = TempDir::new("quarantine");
+        let q = Quarantine::new(&ws.0.join("q")).unwrap();
+        let target = ws.file("eicar.txt", b"threat");
+        let missing = ws.0.join("missing.txt").to_string_lossy().into_owned();
+
+        let out = quarantine_selection(&q, &[target.clone(), target.clone(), missing]).unwrap();
+
+        assert_eq!(out.message, "Quarantined 1 of 2 file(s)");
+        assert_eq!(out.processed, std::slice::from_ref(&target));
+        assert!(!out.error.is_empty());
+        assert!(!Path::new(&target).exists());
+        assert_eq!(q.list_sorted().len(), 1);
+    }
+
+    #[test]
+    fn threats_are_sorted_deterministically() {
+        let t = |path: &str, name: &str| GuiThreat {
+            path: path.into(),
+            name: name.into(),
+            severity: "high".into(),
+        };
+        let mut threats = vec![
+            t("/b/eicar.zip/!/eicar.txt", "EICAR"),
+            t("/a/eicar.txt", "Zed"),
+            t("/b/eicar.txt", "EICAR"),
+            t("/a/eicar.txt", "Alpha"),
+        ];
+        sort_threats(&mut threats);
+        assert_eq!(
+            threats,
+            vec![
+                t("/a/eicar.txt", "Alpha"),
+                t("/a/eicar.txt", "Zed"),
+                t("/b/eicar.txt", "EICAR"),
+                t("/b/eicar.zip/!/eicar.txt", "EICAR"),
+            ]
+        );
     }
 
     #[test]

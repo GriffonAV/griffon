@@ -186,7 +186,7 @@ mod tests {
             paths: vec![PathBuf::from("tests/fixtures/eicar.com")],
             ..Default::default()
         };
-        let report = engine.scan(&args);
+        let report = engine.scan(&args).expect("scan failed");
         let _ = std::fs::remove_dir_all(&rules_dir);
 
         assert!(
@@ -204,7 +204,7 @@ mod tests {
             ..Default::default()
         };
 
-        let report = engine.scan(&args);
+        let report = engine.scan(&args).expect("scan failed");
 
         assert_eq!(report.total_threats, 0, "Clean file should have 0 threats");
     }
@@ -218,7 +218,7 @@ mod tests {
             ..Default::default()
         };
 
-        let report = engine.scan(&args);
+        let report = engine.scan(&args).expect("scan failed");
 
         assert!(report.total_threats > 0, "EICAR file must be detected");
     }
@@ -233,7 +233,7 @@ mod tests {
             ..Default::default()
         };
 
-        let report = engine.scan(&args);
+        let report = engine.scan(&args).expect("scan failed");
 
         assert!(
             report.total_threats > 0,
@@ -250,7 +250,7 @@ mod tests {
             ..Default::default()
         };
 
-        let report = engine.scan(&args);
+        let report = engine.scan(&args).expect("scan failed");
 
         assert!(
             report.total_threats > 0,

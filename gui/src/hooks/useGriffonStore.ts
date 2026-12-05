@@ -1,59 +1,50 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { PluginManifest, InteractionStep } from "@/bindings/PluginContext";
 import { usePlugins } from "@/bindings/PluginContext";
 import { resolveFromPath, resolveTemplate } from "@/lib/utils";
+import {
+    errorMessage,
+    pluginFailureMessage,
+    removeMatching,
+    replayWrites,
+    setIn,
+    storePathKeys,
+    toggleInArray,
+    type StoreWrite,
+} from "@/lib/griffonSteps";
 
 export type GriffonStore = Record<string, any>;
 
+/**
+ * Working state of one action: reads see the action's own writes, and the
+ * writes are recorded so they can be replayed onto the latest store.
+ */
+type ActionContext = {
+    state: GriffonStore;
+    writes: StoreWrite[];
+};
+
 function setByPath(
-    obj: Record<string, any>,
+    ctx: ActionContext,
     path: string | null | undefined,
-    value: any
+    value: any,
+    allowNewKey = false
 ) {
-    if (typeof path !== "string") return false;
-
-    let trimmed = path.trim();
-    if (!trimmed) return false;
-
-    if (trimmed.startsWith("event.")) {
-        console.warn(`setByPath: cannot write to event ("${path}")`);
+    const keys = storePathKeys(path);
+    if (!keys) {
+        console.warn(`setByPath: invalid store path ("${path}")`);
         return false;
     }
 
-    if (trimmed.startsWith("store.")) {
-        trimmed = trimmed.slice("store.".length);
-    }
-
-    const parts = trimmed.split(".").filter(Boolean);
-    if (!parts.length) return false;
-
-    let current: any = obj;
-
-    for (let i = 0; i < parts.length - 1; i++) {
-        const part = parts[i];
-
-        if (
-            current[part] === undefined ||
-            typeof current[part] !== "object" ||
-            current[part] === null
-        ) {
-            console.warn(`setByPath: path does not exist ("${path}")`);
-            return false;
-        }
-
-        current = current[part];
-    }
-
-    const lastKey = parts[parts.length - 1];
-
-    if (!(lastKey in current)) {
-        console.warn(`setByPath: key does not exist ("${path}")`);
+    const updated = setIn(ctx.state, keys, value, allowNewKey);
+    if (updated === null) {
+        console.warn(`setByPath: path does not exist ("${path}")`);
         return false;
     }
 
     console.debug(`setByPath: setting "${path}" to`, value);
-
-    current[lastKey] = value;
+    ctx.state = updated;
+    ctx.writes.push({ keys, value, allowNewKey });
     return true;
 }
 
@@ -77,156 +68,188 @@ function buildPluginArgs(value: unknown): string[] {
 
 async function CallPlgFnStep(
     step: InteractionStep,
-    next: GriffonStore,
+    ctx: ActionContext,
     callPluginFunction: (fnName: string, args: string[]) => Promise<any>,
     event?: any
-): Promise<GriffonStore> {
+): Promise<void> {
     if (step.fn === undefined) {
         console.warn("fn param is required for execute_function step");
-        return next;
+        return;
     }
 
     if (typeof step.fn !== "string") {
         console.warn("fn param must be a string");
-        return next;
+        return;
     }
 
     if (step.from && typeof step.from !== "string") {
         console.warn("from param must be a string for execute_function step");
-        return next;
+        return;
     }
 
     if (step.args && !Array.isArray(step.args)) {
         console.warn("args param must be an array for execute_function step");
-        return next;
+        return;
     }
 
+    const errorKey = typeof step.errorKey === "string" ? step.errorKey : undefined;
+
+    let returnValue: any;
     try {
         const resolvedValue = step.from
-            ? resolveFromPath(step.from, { store: next, event })
+            ? resolveFromPath(step.from, { store: ctx.state, event })
             : step.args;
 
         const args = buildPluginArgs(resolvedValue);
 
-        const returnValue = await callPluginFunction(step.fn, args);
-        let result: any = returnValue;
-
-        if (step.returnType === "json") {
-            try {
-                result = JSON.parse(returnValue);
-            } catch {
-                result = returnValue;
-            }
-        }
-
-        if (step.key) {
-            setByPath(next, step.key, result);
-        }
-
-        return next;
+        returnValue = await callPluginFunction(step.fn, args);
     } catch (err) {
-        console.error("Error executing plugin function:", err);
-        return next;
+        console.error(`Error executing plugin function "${step.fn}":`, err);
+        if (errorKey) {
+            setByPath(ctx, errorKey, errorMessage(err), true);
+        }
+        return;
     }
+
+    let result: any = returnValue;
+    if (step.returnType === "json") {
+        try {
+            result = JSON.parse(returnValue);
+        } catch {
+            result = returnValue;
+        }
+    }
+
+    const failure = pluginFailureMessage(returnValue);
+    if (failure !== null) {
+        console.error(`Plugin function "${step.fn}" failed:`, failure);
+        // With an errorKey the manifest has a dedicated place for the error,
+        // so the error envelope must not replace the previous result shape.
+        if (errorKey) {
+            setByPath(ctx, errorKey, failure, true);
+            return;
+        }
+    }
+
+    if (step.key) {
+        setByPath(ctx, step.key, result);
+    }
+
+    return;
 }
 
 async function executeStep(
-    draft: GriffonStore,
+    ctx: ActionContext,
     step: InteractionStep,
     callPluginFunction: (fnName: string, args: string[]) => Promise<any>,
     event?: any
-): Promise<GriffonStore> {
-    const next = { ...draft };
+): Promise<void> {
 
     switch (step.type) {
         case "set": {
-            if (!step.key) return next;
+            if (!step.key) return;
 
             const hasFrom = typeof step.from === "string" && step.from.trim().length > 0;
 
+            // Literal objects/arrays are cloned so the store never shares
+            // them with the manifest.
             const value = hasFrom
-                ? resolveFromPath(step.from, { store: next, event })
-                : step.value;
+                ? resolveFromPath(step.from, { store: ctx.state, event })
+                : step.value !== null && typeof step.value === "object"
+                    ? structuredClone(step.value)
+                    : step.value;
 
-            setByPath(next, step.key, value);
-            return next;
+            setByPath(ctx, step.key, value);
+            return;
         }
 
         case "append_remove": {
-            if (!step.key) return next;
+            if (!step.key) return;
 
-            const current = resolveFromPath(step.key, { store: next }) ?? [];
-            const value = resolveTemplate(step.value ?? "", { store: next, event });
+            const current = resolveFromPath(step.key, { store: ctx.state }) ?? [];
+            const value = resolveTemplate(step.value ?? "", { store: ctx.state, event });
 
             if (!Array.isArray(current)) {
                 console.warn(`Current value at "${step.key}" is not an array. Cannot append or remove.`);
-                return next;
+                return;
             }
 
             const hasFrom = typeof step.from === "string" && step.from.trim().length > 0;
             if (!hasFrom && value === undefined) {
                 console.warn(`No value provided for append_remove step at "${step.key}".`);
-                return next;
+                return;
             }
 
-            const toggleValue = resolveFromPath(step.from, { store: next, event });
+            const toggleValue = resolveFromPath(step.from, { store: ctx.state, event });
             if (toggleValue === undefined) {
                 console.warn(`No value resolved from "${step.from}" for append_remove step at "${step.key}".`);
-                return next;
+                return;
             }
 
-            if (toggleValue === true) {
-                setByPath(next, step.key, [...current, value]);
-                return next;
-            } else {
-                setByPath(next, step.key, current.filter((item: any) => item !== value));
-                return next;
+            // Idempotent: selecting an item twice must not send it twice.
+            setByPath(ctx, step.key, toggleInArray(current, value, toggleValue === true));
+            return;
+        }
+
+        case "remove_matching": {
+            // Removes the items of the array at `key` whose `field` value is
+            // listed in the array at `from` (e.g. rows handled by an action).
+            if (!step.key || typeof step.from !== "string") return;
+
+            const current = resolveFromPath(step.key, { store: ctx.state });
+            const values = resolveFromPath(step.from, { store: ctx.state, event });
+            if (!Array.isArray(current) || !Array.isArray(values) || values.length === 0) {
+                return;
             }
+
+            const field = typeof step.field === "string" ? step.field : undefined;
+            setByPath(ctx, step.key, removeMatching(current, values, field));
+            return;
         }
 
         case "increment": {
-            if (!step.key) return next;
+            if (!step.key) return;
 
-            const current = Number(resolveFromPath(step.key, { store: next }) ?? 0);
+            const current = Number(resolveFromPath(step.key, { store: ctx.state }) ?? 0);
             const amount = Number(step.amount ?? 1);
 
-            setByPath(next, step.key, current + amount);
-            return next;
+            setByPath(ctx, step.key, current + amount);
+            return;
         }
 
         case "decrement": {
-            if (!step.key) return next;
+            if (!step.key) return;
 
-            const current = Number(resolveFromPath(step.key, { store: next }) ?? 0);
+            const current = Number(resolveFromPath(step.key, { store: ctx.state }) ?? 0);
             const amount = Number(step.amount ?? 1);
 
-            setByPath(next, step.key, current - amount);
-            return next;
+            setByPath(ctx, step.key, current - amount);
+            return;
         }
 
         case "toggle": {
-            if (!step.key) return next;
+            if (!step.key) return;
 
-            const current = !!resolveFromPath(step.key, { store: next });
-            setByPath(next, step.key, !current);
-            return next;
+            const current = !!resolveFromPath(step.key, { store: ctx.state });
+            setByPath(ctx, step.key, !current);
+            return;
         }
 
         case "execute_function": {
-            return await CallPlgFnStep(step, next, callPluginFunction, event);
+            return CallPlgFnStep(step, ctx, callPluginFunction, event);
         }
 
         case "log": {
-            if (!step.key) return next;
+            if (!step.key) return;
 
-            const value = resolveFromPath(step.key, { store: next, event });
+            const value = resolveFromPath(step.key, { store: ctx.state, event });
             console.log(`Log step for key "${step.key}":`, value);
-            return next;
+            return;
         }
 
         default: {
             console.warn(`Unknown step type: ${(step as any).type}`);
-            return next;
+            return;
         }
     }
 }
@@ -235,9 +258,18 @@ export function useGriffonStore(manifest: PluginManifest | null) {
     const initialStore = useMemo(() => manifest?.store ?? {}, [manifest]);
     const [store, setStore] = useState<GriffonStore>(initialStore);
     const { callPluginFunction } = usePlugins();
+    // Latest committed store, so an action starts from current data even when
+    // it was triggered from a stale render (timers, slow handlers).
+    const storeRef = useRef<GriffonStore>(initialStore);
 
     useEffect(() => {
-        setStore(manifest?.store ?? {});
+        storeRef.current = store;
+    }, [store]);
+
+    useEffect(() => {
+        const fresh = manifest?.store ?? {};
+        storeRef.current = fresh;
+        setStore(fresh);
     }, [manifest]);
 
     async function handleAction(action: string, event?: any) {
@@ -249,23 +281,32 @@ export function useGriffonStore(manifest: PluginManifest | null) {
 
         if (!matching.length) return;
 
-        const prev = store;
-        let next = { ...prev };
+        const ctx: ActionContext = { state: storeRef.current, writes: [] };
 
         for (const interaction of matching) {
             for (const step of interaction.steps ?? []) {
-                next = await executeStep(next, step, callPluginFunction, event);
+                await executeStep(ctx, step, callPluginFunction, event);
             }
         }
 
-        setStore(next);
+        if (!ctx.writes.length) return;
+
+        // Only this action's writes are applied on top of the latest store:
+        // actions running concurrently (a scan and a status poll, say) no
+        // longer overwrite each other's results with a stale snapshot.
+        setStore((prev) => {
+            const next = replayWrites(prev, ctx.writes);
+            storeRef.current = next;
+            return next;
+        });
     }
 
     function setValue(key: string, value: any) {
-        setStore((prev) => ({
-            ...prev,
-            [key]: value,
-        }));
+        setStore((prev) => {
+            const next = { ...prev, [key]: value };
+            storeRef.current = next;
+            return next;
+        });
     }
 
     return {

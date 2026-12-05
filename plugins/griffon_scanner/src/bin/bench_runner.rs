@@ -28,7 +28,7 @@ fn main() {
         ..ScanArgs::default()
     };
 
-    let report = engine.scan(&scan_args);
+    let report = engine.scan(&scan_args).expect("Scan failed");
 
     println!(
         "{{\"time_taken\": {}, \"scanned_files\": {}}}",

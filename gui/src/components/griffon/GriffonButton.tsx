@@ -68,9 +68,11 @@ export default function GriffonButton({
                                         <p>
                                             {element.confirmation}
                                         </p>
-                                        <p className="text-xs text-muted-foreground">
-                                            This action cannot be undone.
-                                        </p>
+                                        {element.irreversible === true && (
+                                            <p className="text-xs text-muted-foreground">
+                                                This action cannot be undone.
+                                            </p>
+                                        )}
                                     </div>
                                 </AlertDialogDescription>
                             </AlertDialogHeader>
@@ -79,7 +81,11 @@ export default function GriffonButton({
                                 <AlertDialogCancel>Cancel</AlertDialogCancel>
                                 <AlertDialogAction
                                     onClick={handleClick}
-                                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                                    className={
+                                        element.irreversible === true
+                                            ? "bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                                            : undefined
+                                    }
                                 >
                                     Confirm
                                 </AlertDialogAction>

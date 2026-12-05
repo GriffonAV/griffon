@@ -15,10 +15,8 @@ uuid = "a75fcda4-4e8d-4988-b524-8bbd9ce09aeb"
 
 [store]
 
+# Filled by `db_state` when the Database tab opens.
 [store.data.database_status]
-message = "status unknown"
-error = ""
-rules_count = 0
 
 [store.data.database_update]
 message = ""
@@ -42,6 +40,7 @@ paths = []
 
 [store.data]
 scan_result = ""
+scan_error = ""
 
 [store.selected_threats]
 paths = []
@@ -266,12 +265,18 @@ action = "scanner.run_default_scan"
 id = "results"
 tab = "scan"
 
+[[ui.sections.contents]]
+type = "text"
+id = "scan_error_text"
+tone = "danger"
+name = "{{store.data.scan_error}}"
 
 [[ui.sections.contents]]
 id = "result_table"
 type = "scanner_table"
 action = "scanner.select_threat"
 scan_result = "store.data.scan_result"
+selected = "store.selected_threats.paths"
 columns = [
     { "key" = "path", "label" = "Path" },
     { "key" = "name", "label" = "Name" },
@@ -286,7 +291,7 @@ gap = "sm"
 [[ui.sections.contents.children]]
 type = "button"
 id = "quarantine_bt"
-confirmation = "Are you sure you want to quarantine the selected threats?"
+confirmation = "Are you sure you want to quarantine the selected threats? They can be restored from the Quarantine tab."
 name = "Quarantine Selected"
 action = "scanner.quarantine_selected_threats"
 
@@ -294,7 +299,8 @@ action = "scanner.quarantine_selected_threats"
 [[ui.sections.contents.children]]
 type = "button"
 id = "delete_bt"
-confirmation = "Are you sure you want to delete the selected threats? This action is irreversible."
+confirmation = "Are you sure you want to permanently delete the selected threats from disk? A threat found inside an archive deletes the whole archive file."
+irreversible = true
 name = "Delete Selected"
 action = "scanner.delete_selected_threats"
 
@@ -315,72 +321,16 @@ name = "{{store.quarantine_result.error}}"
 # =========================================================
 
 [[ui.sections]]
-id = "database_status"
+id = "database"
 tab = "database"
 
 [[ui.sections.contents]]
-type = "row"
-id = "database_refresh_row"
-gap = "sm"
-justify = "flex-end"
-align = "center"
-
-[[ui.sections.contents.children]]
-type = "button"
-id = "database_refresh_bt"
-name = "refresh"
-action = "scanner.check_rules"
-
-[[ui.sections.contents]]
-type = "text"
-id = "database_status_text"
-name = "{{store.data.database_status.message}}"
-
-[[ui.sections.contents]]
-type = "text"
-id = "database_error_text"
-tone = "danger"
-name = "{{store.data.database_status.error}}"
-
-[[ui.sections.contents]]
-type = "text"
-id = "rules_count_text"
-name = "{{store.data.database_status.rules_count}} rules loaded"
-
-[[ui.sections]]
-id = "database_update"
-tab = "database"
-
-[[ui.sections.contents]]
-type = "row"
-id = "database_update_row"
-gap = "sm"
-justify = "flex-end"
-align = "center"
-
-[[ui.sections.contents.children]]
-type = "button"
-id = "database_update_bt"
-name = "update database"
-action = "scanner.run_update"
-
-
-[[ui.sections.contents.children]]
-type = "button"
-id = "database_force_update_bt"
-name = "force update"
-action = "scanner.force_update"
-
-
-[[ui.sections.contents]]
-type = "text"
-id = "update_message_text"
-name = "{{store.data.database_update.message}}"
-
-[[ui.sections.contents]]
-type = "text"
-id = "update_error_text"
-name = "{{store.data.database_update.error}}"
+type = "scanner_database_panel"
+id = "database_panel"
+status = "store.data.database_status"
+update_result = "store.data.database_update"
+load_action = "scanner.check_rules"
+update_action = "scanner.run_update"
 
 # =========================================================
 # QUARANTINE TAB
@@ -410,12 +360,13 @@ action = "scanner.q_list"
 type = "table"
 id = "quarantine_table"
 columns = [
-    { "key" = "quarantined_at", "label" = "Quarantined at" },
+    { "key" = "quarantined_at", "label" = "Quarantined at", "format" = "datetime" },
     { "key" = "original_path", "label" = "Name" },
     { "key" = "quarantine_name", "label" = "file_name", "hide" = true, "transmit" = true },
 ]
 from = "store.q_list.quarantined_items"
 action = "scanner.quarantine_table_select"
+selected = "store.q_selected.file_name"
 
 
 [[ui.sections.contents]]
@@ -429,7 +380,7 @@ align = "center"
 type = "button"
 id = "quarantine_retore_bt"
 name = "restore selected"
-confirmation = "Are you sure you want to restore the selected threats?"
+confirmation = "Are you sure you want to restore the selected files to their original location?"
 action = "scanner.q_restore"
 
 
@@ -437,7 +388,8 @@ action = "scanner.q_restore"
 type = "button"
 id = "quarantine_delete_bt"
 name = "delete selected"
-confirmation = "Are you sure you want to delete the selected threats? This action is irreversible."
+confirmation = "Are you sure you want to permanently delete the selected quarantined files?"
+irreversible = true
 action = "scanner.q_delete"
 
 [[ui.sections.contents]]
@@ -653,20 +605,66 @@ key = "store.settings.paths"
 id = "run_scan"
 on = "scanner.run_scan"
 
+# A new scan starts from a clean state: no stale rows, errors or selection.
+[[interactions.steps]]
+type = "set"
+key = "store.data.scan_result"
+value = ""
+
+[[interactions.steps]]
+type = "set"
+key = "store.data.scan_error"
+value = ""
+
+[[interactions.steps]]
+type = "set"
+key = "store.selected_threats.paths"
+value = []
+
+[[interactions.steps]]
+type = "set"
+key = "store.quarantine_result"
+value = { message = "", error = "" }
+
 [[interactions.steps]]
 type = "execute_function"
 key = "store.data.scan_result"
 from = "store.settings"
+returnType = "json"
+errorKey = "store.data.scan_error"
 fn = "scan"
 
 [[interactions]]
 id = "run_default_scan"
 on = "scanner.run_default_scan"
 
+# A new scan starts from a clean state: no stale rows, errors or selection.
+[[interactions.steps]]
+type = "set"
+key = "store.data.scan_result"
+value = ""
+
+[[interactions.steps]]
+type = "set"
+key = "store.data.scan_error"
+value = ""
+
+[[interactions.steps]]
+type = "set"
+key = "store.selected_threats.paths"
+value = []
+
+[[interactions.steps]]
+type = "set"
+key = "store.quarantine_result"
+value = { message = "", error = "" }
+
 [[interactions.steps]]
 type = "execute_function"
 key = "store.data.scan_result"
 from = "store.default_settings"
+returnType = "json"
+errorKey = "store.data.scan_error"
 fn = "scan"
 
 # =========================
@@ -693,32 +691,65 @@ id = "quarantine_selected_threats"
 on = "scanner.quarantine_selected_threats"
 
 [[interactions.steps]]
+type = "set"
+key = "store.quarantine_result"
+value = { message = "", error = "" }
+
+[[interactions.steps]]
 type = "execute_function"
 key = "store.quarantine_result"
 from = "store.selected_threats"
 returnType = "json"
+errorKey = "store.quarantine_result.error"
 fn = "quarantine"
+
+# Drop the rows that were handled and clear the selection.
+[[interactions.steps]]
+type = "remove_matching"
+key = "store.data.scan_result.threats"
+from = "store.quarantine_result.processed"
+field = "path"
+
+[[interactions.steps]]
+type = "set"
+key = "store.selected_threats.paths"
+value = []
 
 [[interactions.steps]]
 type = "execute_function"
 key = "store.q_list"
 returnType = "json"
+errorKey = "store.q_restore_result.error"
 fn = "q_list"
-
-[[interactions.steps]]
-type = "log"
-key = "store.q_list"
 
 [[interactions]]
 id = "delete_selected_threats"
 on = "scanner.delete_selected_threats"
 
 [[interactions.steps]]
+type = "set"
+key = "store.quarantine_result"
+value = { message = "", error = "" }
+
+[[interactions.steps]]
 type = "execute_function"
 key = "store.quarantine_result"
 from = "store.selected_threats"
 returnType = "json"
+errorKey = "store.quarantine_result.error"
 fn = "delete"
+
+# Drop the rows that were handled and clear the selection.
+[[interactions.steps]]
+type = "remove_matching"
+key = "store.data.scan_result.threats"
+from = "store.quarantine_result.processed"
+field = "path"
+
+[[interactions.steps]]
+type = "set"
+key = "store.selected_threats.paths"
+value = []
 
 # =========================
 # Database function Interactions
@@ -732,6 +763,7 @@ on = "scanner.check_rules"
 type = "execute_function"
 key = "store.data.database_status"
 returnType = "json"
+errorKey = "store.data.database_status.error"
 fn = "db_state"
 
 [[interactions]]
@@ -739,20 +771,24 @@ id = "run_update"
 on = "scanner.run_update"
 
 [[interactions.steps]]
+type = "set"
+key = "store.data.database_update"
+value = { message = "", error = "" }
+
+[[interactions.steps]]
 type = "execute_function"
-key = "store.data.database_status"
+key = "store.data.database_update"
 returnType = "json"
+errorKey = "store.data.database_update.error"
 fn = "db_update"
 
-[[interactions]]
-id = "force_update"
-on = "scanner.force_update"
-
+# Show the new version and follow the engine reload right away.
 [[interactions.steps]]
 type = "execute_function"
 key = "store.data.database_status"
 returnType = "json"
-fn = "db_update"
+errorKey = "store.data.database_status.error"
+fn = "db_state"
 
 # =========================
 # Quarantine function Interactions
@@ -763,9 +799,15 @@ id = "q_list"
 on = "scanner.q_list"
 
 [[interactions.steps]]
+type = "set"
+key = "store.q_restore_result"
+value = { message = "", error = "" }
+
+[[interactions.steps]]
 type = "execute_function"
 key = "store.q_list"
 returnType = "json"
+errorKey = "store.q_restore_result.error"
 fn = "q_list"
 
 [[interactions]]
@@ -787,16 +829,28 @@ id = "q_restore"
 on = "scanner.q_restore"
 
 [[interactions.steps]]
+type = "set"
+key = "store.q_restore_result"
+value = { message = "", error = "" }
+
+[[interactions.steps]]
 type = "execute_function"
 key = "store.q_restore_result"
 from = "store.q_selected"
 returnType = "json"
+errorKey = "store.q_restore_result.error"
 fn = "q_restore"
+
+[[interactions.steps]]
+type = "set"
+key = "store.q_selected.file_name"
+value = []
 
 [[interactions.steps]]
 type = "execute_function"
 key = "store.q_list"
 returnType = "json"
+errorKey = "store.q_restore_result.error"
 fn = "q_list"
 
 [[interactions]]
@@ -804,8 +858,26 @@ id = "q_delete"
 on = "scanner.q_delete"
 
 [[interactions.steps]]
+type = "set"
+key = "store.q_restore_result"
+value = { message = "", error = "" }
+
+[[interactions.steps]]
 type = "execute_function"
 key = "store.q_restore_result"
 from = "store.q_selected"
 returnType = "json"
+errorKey = "store.q_restore_result.error"
 fn = "q_delete"
+
+[[interactions.steps]]
+type = "set"
+key = "store.q_selected.file_name"
+value = []
+
+[[interactions.steps]]
+type = "execute_function"
+key = "store.q_list"
+returnType = "json"
+errorKey = "store.q_restore_result.error"
+fn = "q_list"
