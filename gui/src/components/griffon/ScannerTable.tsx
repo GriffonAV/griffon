@@ -113,7 +113,7 @@ export default function ScannerTable({ element, store = {}, onAction }: Props) {
               {element.columns?.map((column) => (
                 <TableHead key={column.key}>{column.label}</TableHead>
               ))}
-              <TableHead key="select">Select</TableHead>
+              {onAction && <TableHead key="select">Select</TableHead>}
             </TableRow>
           </TableHeader>
 
@@ -126,17 +126,19 @@ export default function ScannerTable({ element, store = {}, onAction }: Props) {
                   {element.columns?.map((column) => (
                     <TableCell key={column.key}>{String(row[column.key] ?? "")}</TableCell>
                   ))}
-                  <TableCell>
-                    <Checkbox
-                      checked={element.selected ? selected.includes(row.path) : undefined}
-                      onCheckedChange={(checked) => {
-                        onAction?.(element.action ?? "", {
-                          value: row.path,
-                          checked: checked === true,
-                        });
-                      }}
-                    />
-                  </TableCell>
+                  {onAction && (
+                    <TableCell>
+                      <Checkbox
+                        checked={element.selected ? selected.includes(row.path) : undefined}
+                        onCheckedChange={(checked) => {
+                          onAction(element.action ?? "", {
+                            value: row.path,
+                            checked: checked === true,
+                          });
+                        }}
+                      />
+                    </TableCell>
+                  )}
                 </TableRow>
               );
             })}

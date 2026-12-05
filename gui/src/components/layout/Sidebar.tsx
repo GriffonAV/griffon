@@ -1,7 +1,7 @@
 import { Link, useLocation } from "react-router-dom";
 import { usePlugins } from "@/bindings/PluginContext.tsx";
 import { ModeToggle } from "./ModeToggle.tsx";
-import { Settings2, LayoutDashboard, Clock10, ToyBrick } from "lucide-react";
+import { Settings2, LayoutDashboard, Clock10, CalendarClock, ToyBrick } from "lucide-react";
 import { SearchInput } from "./SearchInput.tsx";
 import { ContactButton } from "./ContactButton.tsx";
 import { SidebarButton } from "./SidebarButton.tsx";
@@ -24,6 +24,15 @@ export function Sidebar() {
           icon={<LayoutDashboard />}
           label="Overview"
           isActive={location.pathname === "/dashboard" || location.pathname === "/"}
+          isCollapsed={isCollapsed}
+        />
+      </Link>
+
+      <Link to="/scheduler">
+        <SidebarButton
+          icon={<CalendarClock />}
+          label="Scheduler"
+          isActive={location.pathname === "/scheduler"}
           isCollapsed={isCollapsed}
         />
       </Link>
