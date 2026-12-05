@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 #[allow(dead_code)]
 #[derive(Deserialize)]
@@ -14,6 +14,21 @@ struct Manifest {
     version: String,
     release_date: String,
     rules: Vec<RuleEntry>,
+}
+
+/// Identity of a rules release, as listed in its `manifest.toml`.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct RulesRelease {
+    pub version: String,
+    pub release_date: String,
+}
+
+/// Result of [`ScannerUpdater::update`].
+#[derive(Debug, PartialEq)]
+pub struct UpdateOutcome {
+    /// `false` when the installed rules already matched the remote release.
+    pub updated: bool,
+    pub release: RulesRelease,
 }
 
 #[allow(dead_code)]
@@ -34,8 +49,25 @@ impl ScannerUpdater {
         })
     }
 
-    #[allow(dead_code)]
-    pub fn update(&self) -> Result<(), String> {
+    /// Release of the locally installed rules, read without network access.
+    /// `Ok(None)` when no rules manifest is installed.
+    pub fn local_release(&self) -> Result<Option<RulesRelease>, String> {
+        let path = self.rules_dir.join("manifest.toml");
+        if !path.exists() {
+            return Ok(None);
+        }
+        let content = std::fs::read_to_string(&path)
+            .map_err(|e| format!("Failed to read local manifest: {}", e))?;
+        let manifest: Manifest = toml::from_str(&content)
+            .map_err(|e| format!("Failed to parse local manifest: {}", e))?;
+        Ok(Some(RulesRelease {
+            version: manifest.version,
+            release_date: manifest.release_date,
+        }))
+    }
+
+    /// Downloads the remote release unless it is already installed.
+    pub fn update(&self) -> Result<UpdateOutcome, String> {
         let base_url = RULES_MANIFEST_URL;
 
         let manifest_url = format!("{}/manifest.toml", base_url);
@@ -58,11 +90,22 @@ impl ScannerUpdater {
                     manifest.version,
                     manifest.release_date
                 );
-                return Ok(());
+                return Ok(UpdateOutcome {
+                    updated: false,
+                    release: RulesRelease {
+                        version: manifest.version,
+                        release_date: manifest.release_date,
+                    },
+                });
             }
         }
 
         log::info!("Updating rules from {}", self.rules_dir.display());
+
+        let release = RulesRelease {
+            version: manifest.version.clone(),
+            release_date: manifest.release_date.clone(),
+        };
 
         for rule in manifest.rules {
             let rule_url = format!("{}/{}", base_url, rule.filename);
@@ -91,7 +134,10 @@ impl ScannerUpdater {
 
         std::fs::write(&local_manifest_path, manifest_content.as_bytes())
             .map_err(|e| format!("Failed to save local manifest: {}", e))?;
-        Ok(())
+        Ok(UpdateOutcome {
+            updated: true,
+            release,
+        })
     }
 
     pub fn check_for_updates(&self) -> Result<String, String> {
@@ -139,5 +185,52 @@ impl ScannerUpdater {
         let dir = crate::paths::default_rules_dir();
         Self::new(&dir)
             .map_err(|e| format!("Failed to create rules directory {}: {e}", dir.display()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("griffon_updater_{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn local_release_reads_installed_manifest_offline() {
+        let dir = temp_dir("release");
+        let updater = ScannerUpdater::new(&dir).unwrap();
+        assert_eq!(updater.local_release().unwrap(), None);
+
+        std::fs::write(
+            dir.join("manifest.toml"),
+            "version = \"1.4.0\"\nrelease_date = \"2026-11-01\"\nrules = []\n",
+        )
+        .unwrap();
+        assert_eq!(
+            updater.local_release().unwrap(),
+            Some(RulesRelease {
+                version: "1.4.0".into(),
+                release_date: "2026-11-01".into(),
+            })
+        );
+
+        std::fs::write(dir.join("manifest.toml"), "not toml [").unwrap();
+        assert!(updater.local_release().unwrap_err().contains("parse"));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn local_release_does_not_create_missing_directory() {
+        let dir = temp_dir("missing");
+        let updater = ScannerUpdater {
+            rules_dir: dir.clone(),
+        };
+        assert_eq!(updater.local_release().unwrap(), None);
+        assert!(!dir.exists());
     }
 }

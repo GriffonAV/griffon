@@ -37,6 +37,10 @@ export type ButtonElement = BaseElement & {
   full_width?: boolean;
   icon?: string;
   action?: string;
+  /** Message shown in a confirmation dialog before the action runs. */
+  confirmation?: string;
+  /** Marks the action as permanent: the dialog warns it cannot be undone. */
+  irreversible?: boolean;
 };
 
 export type DividerElement = BaseElement & {
@@ -170,6 +174,8 @@ export type TableColumn = {
   label: string;
   hide?: boolean;
   transmit?: boolean;
+  /** Display format of the cell value. */
+  format?: "datetime";
 };
 
 export type ScannerTableColumn = {
@@ -194,6 +200,8 @@ export type TableElement = BaseElement & {
   rows?: TableRowData[];
   from?: string;
   action?: string;
+  /** Store path of the selected (transmitted) values; makes the checkboxes controlled. */
+  selected?: string;
 };
 
 export type GriffonInteractionStep =
@@ -216,6 +224,29 @@ export type GriffonInteractionStep =
       type: "decrement";
       key: string;
       by?: number;
+    }
+  | {
+      type: "append_remove";
+      key: string;
+      value: string;
+      from: string;
+    }
+  | {
+      /** Removes items of the array at `key` whose `field` is listed at `from`. */
+      type: "remove_matching";
+      key: string;
+      from: string;
+      field?: string;
+    }
+  | {
+      type: "execute_function";
+      fn: string;
+      key?: string;
+      from?: string;
+      args?: string[];
+      returnType?: "json";
+      /** On failure, receives the error message and `key` is left unchanged. */
+      errorKey?: string;
     };
 
 export type GriffonInteraction = {
@@ -302,6 +333,23 @@ export type ScannerTableElement = {
   action?: string;
   columns?: ScannerTableColumn[];
   scan_result?: string;
+  /** Store path of the selected threat paths; makes the checkboxes controlled. */
+  selected?: string;
+};
+
+export type ScannerDatabasePanelElement = {
+  type: "scanner_database_panel";
+  id: string;
+  title?: string;
+  description?: string;
+  /** Store path of the `db_state` response. */
+  status?: string;
+  /** Store path of the `db_update` response. */
+  update_result?: string;
+  /** Action that refreshes `status`; run when the panel opens and while loading. */
+  load_action?: string;
+  /** Action that downloads and installs newer rules. */
+  update_action?: string;
 };
 
 export type ScannerTargetTableElement = {

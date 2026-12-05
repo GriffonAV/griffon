@@ -1,7 +1,7 @@
 #[allow(dead_code)]
 #[allow(unused_variables)]
 use crate::scanner_engine::data_type::ScanReport;
-use crate::scanner_engine::scanargs::{PrepArgs, ScanArgs};
+use crate::scanner_engine::scanargs::{PrepArgs, ScanArgs, ThreadMode};
 
 mod archive;
 pub mod data_type;
@@ -73,8 +73,64 @@ mod prepare_tests {
     }
 }
 
-use std::sync::OnceLock;
-static THREAD_POOL_INIT: OnceLock<()> = OnceLock::new();
+#[cfg(test)]
+mod thread_tests {
+    use super::scanargs::ScanArgs;
+    use super::test_utils::setup_test_engine;
+    use std::path::PathBuf;
+
+    fn dir_scan(threads: &str) -> ScanArgs {
+        ScanArgs {
+            paths: vec![PathBuf::from("tests/fixtures/dummy_fs")],
+            recursive: true,
+            threads: threads.to_string(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn explicit_thread_count_is_used_and_can_change_between_scans() {
+        let mut engine = setup_test_engine();
+
+        let one = engine.scan(&dir_scan("1")).unwrap();
+        assert_eq!(engine.last_scan_threads(), 1);
+
+        let three = engine.scan(&dir_scan("3")).unwrap();
+        assert_eq!(engine.last_scan_threads(), 3);
+
+        engine.scan(&dir_scan("1")).unwrap();
+        assert_eq!(engine.last_scan_threads(), 1);
+
+        assert!(one.total_scanned > 0);
+        assert_eq!(one.total_scanned, three.total_scanned);
+        assert_eq!(one.total_threats, three.total_threats);
+    }
+
+    #[test]
+    fn max_uses_every_available_core() {
+        let mut engine = setup_test_engine();
+        engine.scan(&dir_scan("max")).unwrap();
+        let cores = std::thread::available_parallelism().unwrap().get();
+        assert_eq!(engine.last_scan_threads(), cores);
+    }
+
+    #[test]
+    fn off_scans_sequentially() {
+        let mut engine = setup_test_engine();
+        let report = engine.scan(&dir_scan("off")).unwrap();
+        assert_eq!(engine.last_scan_threads(), 1);
+        assert!(report.total_scanned > 0);
+    }
+
+    #[test]
+    fn invalid_thread_setting_is_an_error_not_a_fallback() {
+        let mut engine = setup_test_engine();
+        for bad in ["0", "-2", "abc", "257", "custom"] {
+            let err = engine.scan(&dir_scan(bad)).unwrap_err();
+            assert!(err.contains("Invalid thread number"), "{bad}: {err}");
+        }
+    }
+}
 
 #[derive(Default)]
 pub struct ScanEngine {
@@ -82,6 +138,7 @@ pub struct ScanEngine {
     pub yara_rules: Option<yara_engine::YaraEngine>,
     prep_args: PrepArgs,
     scan_args: ScanArgs,
+    last_scan_threads: usize,
 }
 
 impl ScanEngine {
@@ -91,8 +148,6 @@ impl ScanEngine {
 
     pub fn prepare(&mut self, args: &PrepArgs) -> Result<(i32, i32), String> {
         self.prep_args = args.clone();
-
-        // Self::init_thread_pool(&args.threads)?;
 
         // if !args.yara_only {
         //     self.load_hash_db(args)
@@ -109,54 +164,46 @@ impl ScanEngine {
         ))
     }
 
-    pub fn scan(&mut self, args: &ScanArgs) -> ScanReport {
+    pub fn scan(&mut self, args: &ScanArgs) -> Result<ScanReport, String> {
+        let mode = args.thread_mode()?;
         let timer = std::time::Instant::now();
         self.scan_args = args.clone();
+
+        let (mut report, threads_used) = match mode.pool_size() {
+            Some(threads) => {
+                let pool = rayon::ThreadPoolBuilder::new()
+                    .num_threads(threads)
+                    .thread_name(|i| format!("griffon-scan-{i}"))
+                    .build()
+                    .map_err(|e| format!("Failed to start {threads} scan threads: {e}"))?;
+                pool.install(|| (self.scan_paths(&args.paths), rayon::current_num_threads()))
+            }
+            None if mode == ThreadMode::Off => (self.scan_paths(&args.paths), 1),
+            None => (self.scan_paths(&args.paths), rayon::current_num_threads()),
+        };
+
+        self.last_scan_threads = threads_used;
+        report.time_taken = timer.elapsed().as_secs_f64();
+        log::info!(
+            "Scan finished in {:.3}s with {threads_used} thread(s) ({mode:?})",
+            report.time_taken
+        );
+        Ok(report)
+    }
+
+    pub fn last_scan_threads(&self) -> usize {
+        self.last_scan_threads
+    }
+
+    fn scan_paths(&self, paths: &[std::path::PathBuf]) -> ScanReport {
         let mut report = ScanReport::default();
-
-        let _ = Self::init_thread_pool(&args.threads);
-
-        for path in &args.paths {
+        for path in paths {
             if path.is_file() {
                 report.add(self.scan_file(path));
             } else if path.is_dir() {
                 report.add(self.scan_dir(path));
             }
         }
-
-        report.time_taken = timer.elapsed().as_secs_f64();
         report
-    }
-
-    fn init_thread_pool(threads: &str) -> Result<(), String> {
-        let num_threads = match threads.trim().to_lowercase().as_str() {
-            "auto" => None,
-            "conservative" => {
-                let cores = std::thread::available_parallelism()
-                    .map(|n| n.get())
-                    .unwrap_or(2);
-                Some((cores / 2).max(1))
-            }
-            n => Some(n.parse::<usize>().map_err(|_| {
-                format!(
-                    "Invalid --threads value: '{}'. Use a number, 'auto', or 'conservative'",
-                    n
-                )
-            })?),
-        };
-
-        THREAD_POOL_INIT.get_or_init(|| {
-            if let Some(n) = num_threads {
-                rayon::ThreadPoolBuilder::new()
-                    .num_threads(n)
-                    .build_global()
-                    .unwrap_or_else(|e| log::warn!("Thread pool init failed: {}", e));
-                log::info!("Thread pool initialized with {} threads", n);
-            } else {
-                log::info!("Thread pool using auto (all available cores)");
-            }
-        });
-
-        Ok(())
     }
 }
