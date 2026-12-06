@@ -6,6 +6,8 @@ use toml::Value;
 #[derive(Debug, Serialize, Deserialize)]
 pub struct PluginManifest {
     pub plugin: Plugin,
+
+    #[serde(default)]
     pub ui: UI,
 
     #[serde(default)]
@@ -26,10 +28,19 @@ pub struct Plugin {
 
     #[serde(default)]
     pub tabs: Vec<String>,
+
+    #[serde(default)]
+    // The default keeps older manifests on the built-in renderer.
+    pub custom_ui: bool,
+
+    #[serde(default)]
+    // Only these methods are exposed over this plugin's iframe bridge.
+    pub custom_ui_methods: Vec<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct UI {
+    #[serde(default)]
     pub sections: Vec<Section>,
 }
 

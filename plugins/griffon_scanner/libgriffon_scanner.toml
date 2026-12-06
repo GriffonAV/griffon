@@ -7,6 +7,8 @@ author = "DiaboloAB"
 description = "YARA & Hash Antivirus Scanner plugin for scanning, managing signatures and quarantine."
 tabs = ["scan", "database", "quarantine"]
 uuid = "a75fcda4-4e8d-4988-b524-8bbd9ce09aeb"
+custom_ui = true
+custom_ui_methods = ["griffon.pickPaths", "check", "scan", "db_state", "db_update", "quarantine", "q_list", "q_restore", "q_delete"]
 
 
 # =========================

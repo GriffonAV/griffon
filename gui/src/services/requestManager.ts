@@ -105,5 +105,10 @@ export function createPendingRequest<T = any>() {
     return {
         requestId,
         promise,
+        /** Clear an IPC request that failed before the daemon accepted it. */
+        cancel() {
+            clearTimeout(timeout);
+            pending.delete(requestId);
+        },
     };
 }

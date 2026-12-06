@@ -264,3 +264,22 @@ No global variables, just compute and return in `handle_message()`.
 - [ ] Export `get_library()` (root module)
 - [ ] Build plugin and verify `.so` exists
 - [ ] Test with Griffon: list plugin + call at least one command
+
+## 9) Package a plugin with a custom UI
+
+Set `custom_ui = true` under `[plugin]` in the manifest and build the frontend
+with relative asset URLs. Pass the built directory containing `index.html`
+to the ZIP bundler. The following example runs from the repository root.
+
+```sh
+python3 scripts/bundle-plugin.py \
+  --library target/release/libgriffon_scanner.so \
+  --manifest plugins/griffon_scanner/libgriffon_scanner.toml \
+  --frontend plugins/griffon_scanner/frontend/dist \
+  --output /tmp/griffon-scanner.zip
+```
+
+The ZIP contains the library, the manifest, and the complete frontend tree
+under `libgriffon_scanner_custom_ui/`. Use the GUI's extension installer to
+install the ZIP. For a manifest-only plugin, leave `custom_ui` off and omit
+`--frontend`.

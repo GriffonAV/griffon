@@ -1,0 +1,124 @@
+:root {
+    color-scheme: dark;
+    font: 16px/1.5 "Inter", system-ui, sans-serif;
+    color: #f0eef2;
+    background: #171717;
+    --control: #1c1c1c;
+    --border: #2b2b2b;
+    --muted: #b7b3bd;
+    --accent: #762a99;
+    --accent-hover: #8936ac;
+    --focus: #d29af0;
+    --danger: #ffaaaa;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body, h2, p { margin: 0; }
+h2 { font-size: clamp(1.35rem, 2.2vw, 1.7rem); line-height: 1.25; font-weight: 680; }
+
+.toolbar, .tabs, .engine, .actions, .thread-settings {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .55rem;
+}
+.toolbar {
+    justify-content: space-between;
+    padding: .6rem clamp(.75rem, 2vw, 1.4rem) .6rem .55rem;
+    border-bottom: 1px solid #1e1e1e;
+}
+.engine {
+    gap: .35rem .7rem;
+    color: var(--muted);
+    font-size: .875rem;
+    overflow-wrap: anywhere;
+}
+.tabs button, .link-button { background: transparent; border-color: transparent; }
+.tabs [aria-pressed="true"], .primary {
+    background: var(--accent);
+    border-color: transparent;
+    color: #fff;
+}
+.tabs [aria-pressed="true"]:hover, .primary:hover:enabled { background: var(--accent-hover); }
+.link-button { color: var(--focus); padding: .25rem .4rem; min-height: 2rem; }
+.error { color: var(--danger); }
+
+main > section {
+    margin-inline: clamp(1rem, 12vw, 14rem) clamp(1rem, 3vw, 3rem);
+    padding-block: clamp(1.35rem, 3vw, 2.5rem);
+    min-width: 0;
+}
+.panel, .tab-content { display: grid; gap: .95rem; }
+.panel + .panel {
+    margin-top: 1.15rem;
+    padding-top: clamp(1.6rem, 3vw, 2.8rem);
+    border-top: 1px solid var(--border);
+}
+.panel > h2, .tab-content > h2 { margin-bottom: .6rem; }
+.parameter-grid {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 1.55rem;
+    align-items: start;
+}
+fieldset, .option-fields {
+    min-width: 0;
+    display: grid;
+    align-content: start;
+    gap: .55rem;
+}
+fieldset { margin: 0; border: 0; padding: 0; }
+legend { font-size: 1.15rem; font-weight: 650; margin-bottom: .55rem; padding: 0; }
+.more-categories summary { color: var(--muted); font-size: .9rem; cursor: pointer; }
+.more-categories .check { margin-top: .5rem; }
+.option-fields { padding-top: .2rem; }
+.thread-settings { margin-top: .4rem; }
+#thread-count { width: 9.5rem; max-width: 100%; }
+#thread-count:disabled { color: var(--muted); opacity: .65; }
+
+input, select, button { font: inherit; }
+input:not([type="checkbox"]), select, button {
+    background: var(--control);
+    border: 1px solid var(--border);
+    border-radius: .75rem;
+    color: inherit;
+    min-height: 2.45rem;
+    padding: .4rem .82rem;
+}
+button { cursor: pointer; font-size: .95rem; font-weight: 520; }
+button:hover:enabled { background: #272727; }
+button:disabled { opacity: .57; cursor: default; }
+.primary:disabled { color: #f1e8f5; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.check { display: flex; align-items: center; gap: .64rem; }
+input[type="checkbox"] { width: 1rem; height: 1rem; margin: 0; accent-color: var(--accent); }
+
+.message, td { overflow-wrap: anywhere; }
+.message:empty { display: none; }
+.empty { color: var(--muted); }
+.metrics { display: flex; flex-wrap: wrap; gap: .6rem 1.5rem; margin: 0; }
+dt { color: var(--muted); font-size: .875rem; }
+dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+.table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: .8rem; }
+table { width: 100%; text-align: left; border-collapse: collapse; }
+td, th { padding: .66rem .75rem; }
+th { font-weight: 500; }
+td { border-top: 1px solid var(--border); }
+#target-list td:first-child, #threat-list td:first-child, #quarantine-list td:last-child {
+    font-family: ui-monospace, monospace;
+    font-size: .9rem;
+}
+.targets th:first-child { width: 58%; }
+.results th:first-child { width: 42%; }
+.results th:last-child, #quarantine th:first-child { width: 5rem; }
+#quarantine th:nth-child(2) { width: 29%; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+@media (max-width: 42rem) {
+    main > section { margin-inline: 1rem; }
+    .parameter-grid { grid-template-columns: minmax(0, 1fr); gap: 1.2rem; }
+    #categories { grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); }
+    .more-categories { grid-column: 1 / -1; }
+    .thread-settings > label { flex-basis: 100%; }
+}

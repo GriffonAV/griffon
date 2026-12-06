@@ -18,6 +18,7 @@ use crate::daemon::{get_daemon_status, DaemonConnection};
 use logger::{LogLevel, Logger};
 
 mod manifests;
+mod plugin_custom_ui;
 mod plugin_history;
 mod plugin_installer;
 
@@ -28,7 +29,7 @@ static LOGGER: Logger = Logger::new("GUI", LogLevel::Debug, None);
 static LOGGER_NETWORK: Logger = Logger::new("GUI-NETWORK", LogLevel::Debug, None);
 
 const PLUGIN_MANIFEST_DIR: &str = if cfg!(debug_assertions) {
-    "../../.config/griffon"
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../../.config/griffon")
 } else {
     "/usr/lib/griffon/plugins"
 };
@@ -42,6 +43,7 @@ struct Plugin {
     author: String,
     description: String,
     notifications_enabled: bool,
+    manifest: PluginManifest,
 }
 
 const DAEMON_SOCK_PATH: &str = if cfg!(debug_assertions) {
@@ -252,6 +254,7 @@ fn list_plugins() -> Result<Vec<Plugin>, String> {
                 &daemon_config,
                 &manifest.plugin.uuid,
             ),
+            manifest,
         });
     }
 
@@ -527,6 +530,18 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .manage(DaemonConnection(Mutex::new(None), Mutex::new(0)))
         .setup(|app| {
+            // Build the configured window here to attach the custom asset handler.
+            let window = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|window| window.label == "main")
+                .ok_or("Missing main window configuration")?;
+            tauri::WebviewWindowBuilder::from_config(app.handle(), window)?
+                .on_web_resource_request(plugin_custom_ui::serve_asset)
+                .build()?;
+
             let app_handle = app.handle().clone();
 
             thread::spawn({
@@ -582,6 +597,7 @@ fn main() {
             list_plugins,
             plugin_installer::delete_plugin,
             get_plugin_manifest,
+            plugin_custom_ui::get_plugin_custom_ui,
             refresh_plugin,
             switch_status_plugin,
             switch_status_notification,

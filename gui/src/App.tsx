@@ -4,6 +4,7 @@ import { Sidebar } from "@/components/layout/Sidebar";
 import { Routes, Route } from "react-router-dom";
 import HomePage from "@/pages/HomePage";
 import PluginPage from "@/pages/PluginPage";
+import CustomPluginHost from "@/pages/CustomPluginHost";
 import SettingsPage from "@/pages/SettingsPage";
 import LogsPage from "./pages/LogsPage";
 import { ThemeInitializer } from "./components/layout/ModeToggle";
@@ -40,6 +41,7 @@ export default function App() {
 
                   <Route path="/plugin/:name" element={<PluginPage />} />
                 </Routes>
+                <CustomPluginHost />
 
               </div>
 

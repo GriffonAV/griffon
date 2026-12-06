@@ -47,6 +47,13 @@ update-plugins:
     cp plugins/griffon_scanner/libgriffon_scanner.toml .config/griffon/
     cp plugins/griffon_nmap/libgriffon_nmap.toml .config/griffon/
 
+# Build and stage the scanner iframe beside its local plugin manifest.
+stage-scanner-ui:
+    npm --prefix plugins/griffon_scanner/frontend run build
+    mkdir -p .config/griffon/libgriffon_scanner_custom_ui
+    cp -R plugins/griffon_scanner/frontend/dist/. .config/griffon/libgriffon_scanner_custom_ui/
+    cp plugins/griffon_scanner/libgriffon_scanner.toml .config/griffon/
+
 setup-dev-env:
     git config core.hooksPath .githooks
 

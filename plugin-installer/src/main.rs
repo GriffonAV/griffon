@@ -1,4 +1,5 @@
 use clap::{Parser, Subcommand};
+use plugin_installer::{FrontendBundle, install_frontend};
 use serde::Serialize;
 use std::{
     fs, io,
@@ -121,9 +122,19 @@ fn install_plugin_archive(archive_path: &Path) -> Result<InstalledPlugin, String
     let mut archive = zip::ZipArchive::new(zip_file)
         .map_err(|error| format!("Unable to read ZIP archive: {error}"))?;
 
-    let temporary_directory = tempfile::tempdir()
+    let plugin_directory = Path::new(PLUGIN_DIRECTORY);
+
+    fs::create_dir_all(plugin_directory).map_err(|error| {
+        format!(
+            "Unable to create plugin directory {}: {error}",
+            plugin_directory.display()
+        )
+    })?;
+
+    let temporary_directory = tempfile::tempdir_in(plugin_directory)
         .map_err(|error| format!("Unable to create temporary directory: {error}"))?;
 
+    let mut frontend = FrontendBundle::default();
     let mut extracted_toml: Option<PathBuf> = None;
     let mut extracted_so: Option<PathBuf> = None;
 
@@ -136,6 +147,18 @@ fn install_plugin_archive(archive_path: &Path) -> Result<InstalledPlugin, String
             .enclosed_name()
             .ok_or_else(|| "Unsafe path found in ZIP archive".to_string())?
             .to_owned();
+
+        let directory_entry = archive_file.is_dir();
+        let symlink = archive_file.is_symlink();
+        if frontend.extract(
+            temporary_directory.path(),
+            &enclosed_path,
+            &mut archive_file,
+            directory_entry,
+            symlink,
+        )? {
+            continue;
+        }
 
         let extension = enclosed_path
             .extension()
@@ -195,15 +218,6 @@ fn install_plugin_archive(archive_path: &Path) -> Result<InstalledPlugin, String
     let extracted_so =
         extracted_so.ok_or_else(|| "Archive does not contain a shared library".to_string())?;
 
-    let plugin_directory = Path::new(PLUGIN_DIRECTORY);
-
-    fs::create_dir_all(plugin_directory).map_err(|error| {
-        format!(
-            "Unable to create plugin directory {}: {error}",
-            plugin_directory.display()
-        )
-    })?;
-
     let toml_destination =
         plugin_directory.join(extracted_toml.file_name().ok_or("Invalid TOML file name")?);
 
@@ -213,8 +227,10 @@ fn install_plugin_archive(archive_path: &Path) -> Result<InstalledPlugin, String
             .ok_or("Invalid shared library file name")?,
     );
 
+    let frontend = frontend.validate(temporary_directory.path(), &extracted_toml)?;
     atomic_install(&extracted_toml, &toml_destination)?;
     atomic_install(&extracted_so, &so_destination)?;
+    install_frontend(frontend, plugin_directory, temporary_directory)?;
 
     Ok(InstalledPlugin {
         toml_path: toml_destination.to_string_lossy().into_owned(),

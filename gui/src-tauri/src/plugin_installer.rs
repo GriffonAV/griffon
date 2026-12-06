@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 #[cfg(debug_assertions)]
+use plugin_installer::{install_frontend, FrontendBundle};
+#[cfg(debug_assertions)]
 use std::{fs, io};
 
 #[cfg(not(debug_assertions))]
@@ -97,6 +99,9 @@ fn install_plugin_zip_dev(zip_source: &Path) -> Result<InstalledPlugin, String> 
     let mut archive = zip::ZipArchive::new(zip_file)
         .map_err(|error| format!("Failed to read ZIP archive: {error}"))?;
 
+    let temporary_directory =
+        tempfile::tempdir_in(&plugin_dir).map_err(|error| error.to_string())?;
+    let mut frontend = FrontendBundle::default();
     let mut installed_toml: Option<PathBuf> = None;
     let mut installed_so: Option<PathBuf> = None;
 
@@ -109,6 +114,18 @@ fn install_plugin_zip_dev(zip_source: &Path) -> Result<InstalledPlugin, String> 
             .enclosed_name()
             .ok_or_else(|| format!("Unsafe path found in ZIP archive at index {index}"))?
             .to_owned();
+
+        let directory_entry = archive_file.is_dir();
+        let symlink = archive_file.is_symlink();
+        if frontend.extract(
+            temporary_directory.path(),
+            &enclosed_path,
+            &mut archive_file,
+            directory_entry,
+            symlink,
+        )? {
+            continue;
+        }
 
         let extension = enclosed_path
             .extension()
@@ -132,7 +149,7 @@ fn install_plugin_zip_dev(zip_source: &Path) -> Result<InstalledPlugin, String> 
             .file_name()
             .ok_or_else(|| "Invalid file name in ZIP archive".to_string())?;
 
-        let destination = plugin_dir.join(file_name);
+        let destination = temporary_directory.path().join(file_name);
 
         let mut output_file = fs::File::create(&destination)
             .map_err(|error| format!("Failed to create {}: {error}", destination.display()))?;
@@ -152,9 +169,17 @@ fn install_plugin_zip_dev(zip_source: &Path) -> Result<InstalledPlugin, String> 
 
     let so_path = installed_so.ok_or_else(|| "No .so file found in the ZIP archive".to_string())?;
 
+    let frontend = frontend.validate(temporary_directory.path(), &toml_path)?;
+    let installed_manifest =
+        plugin_dir.join(toml_path.file_name().ok_or("Invalid manifest filename")?);
+    let installed_library = plugin_dir.join(so_path.file_name().ok_or("Invalid library filename")?);
+    fs::rename(&toml_path, &installed_manifest).map_err(|error| error.to_string())?;
+    fs::rename(&so_path, &installed_library).map_err(|error| error.to_string())?;
+    install_frontend(frontend, &plugin_dir, temporary_directory)?;
+
     Ok(InstalledPlugin {
-        toml_path: toml_path.to_string_lossy().into_owned(),
-        so_path: so_path.to_string_lossy().into_owned(),
+        toml_path: installed_manifest.to_string_lossy().into_owned(),
+        so_path: installed_library.to_string_lossy().into_owned(),
         plugin_dir: plugin_dir.to_string_lossy().into_owned(),
     })
 }

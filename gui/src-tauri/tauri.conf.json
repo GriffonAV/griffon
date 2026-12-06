@@ -11,6 +11,7 @@
   "app": {
     "windows": [
       {
+        "create": false,
         "title": "Griffon",
         "width": 1280,
         "height": 720,
