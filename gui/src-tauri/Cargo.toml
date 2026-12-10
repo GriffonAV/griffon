@@ -26,3 +26,4 @@ toml = { workspace = true }
 tauri-plugin-dialog = "2"
 zip = { workspace = true }
 uuid = { workspace = true }
+tauri-plugin-wdio = "1"

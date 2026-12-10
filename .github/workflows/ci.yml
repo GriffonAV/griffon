@@ -41,6 +41,7 @@ jobs:
     outputs:
       rust: ${{ github.event_name != 'pull_request' || steps.filter.outputs.rust == 'true' }}
       frontend: ${{ github.event_name != 'pull_request' || steps.filter.outputs.frontend == 'true' }}
+      e2e: ${{ steps.filter.outputs.e2e }}
 
     steps:
       - uses: dorny/paths-filter@v3
@@ -74,6 +75,8 @@ jobs:
               - 'gui/tsconfig*.json'
               - 'gui/*.config.*'
               - '.github/workflows/ci.yml'
+            e2e:
+              - 'e2e-tests/**'
 
   quality:
     name: Formatting & Lints
@@ -339,3 +342,86 @@ jobs:
       # tsc -b && vite build
       - name: Type-check and build
         run: npm run build
+
+  desktop-e2e:
+    name: Desktop E2E
+    runs-on: ubuntu-24.04
+    needs: [changes]
+    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.frontend == 'true' || needs.changes.outputs.e2e == 'true'
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends $APT_PACKAGES webkit2gtk-driver xvfb
+
+      - name: Install Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache: false
+          rustflags: ""
+
+      - name: Rust Cache
+        uses: swatinem/rust-cache@v2
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            gui/package-lock.json
+            e2e-tests/package-lock.json
+
+      - name: Install WebdriverIO and GUI dependencies
+        run: |
+          npm --prefix gui ci
+          npm --prefix e2e-tests ci
+          cargo install tauri-driver --version 2.2.0 --locked
+
+      - name: Build release daemon, plugin runner, and scanner
+        run: cargo build --release --locked -p griffon-daemon -p griffon-daemon-runner -p griffon_scanner
+
+      - name: Build release GUI
+        working-directory: gui
+        run: npm exec -- tauri build --no-bundle -- --locked
+
+      - name: Run WebdriverIO with the daemon
+        shell: bash
+        run: |
+          getent group griffon >/dev/null || sudo groupadd --system griffon
+          sudo usermod -aG griffon "$(id -un)"
+
+          sudo install -d -m 0755 /usr/lib/griffon/plugins
+          sudo install -m 0644 target/release/libgriffon_scanner.so \
+            plugins/griffon_scanner/libgriffon_scanner.toml /usr/lib/griffon/plugins/
+
+          sudo systemd-run --unit=griffon-e2e --service-type=exec \
+            --property=RuntimeDirectory=griffon \
+            --property=LogsDirectory=griffon \
+            --setenv="GRIFFON_RUNNER_BINARY=$PWD/target/release/griffon-daemon-runner" \
+            "$PWD/target/release/griffon-daemon"
+          trap 'sudo systemctl stop griffon-e2e; sudo journalctl -u griffon-e2e --no-pager -n 100' EXIT
+
+          socket=/run/griffon/griffon.sock
+          for attempt in {1..50}; do
+            if [[ -S "$socket" && $(stat -c '%G:%a' "$socket") == griffon:660 ]]; then
+              break
+            fi
+            sleep 0.2
+          done
+          if [[ ! -S "$socket" || $(stat -c '%G:%a' "$socket") != griffon:660 ]]; then
+            echo 'Griffon daemon did not create its socket with the expected permissions.' >&2
+            exit 1
+          fi
+
+          # sg applies the new group membership without restarting the Actions runner.
+          sg griffon -c 'xvfb-run -a npm --prefix e2e-tests run wdio'
+          sudo systemctl is-active --quiet griffon-e2e
