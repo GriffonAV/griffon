@@ -273,10 +273,10 @@ to the ZIP bundler. The following example runs from the repository root.
 
 ```sh
 python3 scripts/bundle-plugin.py \
-  --library target/release/libgriffon_scanner.so \
-  --manifest plugins/griffon_scanner/libgriffon_scanner.toml \
-  --frontend plugins/griffon_scanner/frontend/dist \
-  --output /tmp/griffon-scanner.zip
+  --library target/release/libgriffon_<your_lib>.so \
+  --manifest plugins/griffon_<your_lib>/libgriffon_<your_lib>.toml \
+  --frontend plugins/griffon_<your_lib>/frontend/dist \
+  --output /tmp/griffon-<your_lib>.zip
 ```
 
 The ZIP contains the library, the manifest, and the complete frontend tree
