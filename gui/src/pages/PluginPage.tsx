@@ -6,6 +6,7 @@ import type { GriffonSection } from "@/components/types";
 import { useGriffonStore } from "@/hooks/useGriffonStore";
 import { PageLayout } from "@/components/layout/PageLayout";
 import { Button } from "@/components/ui/button";
+import PluginIframe from "@/components/layout/PluginIframe";
 
 export default function PluginPage() {
   const { name } = useParams();
@@ -51,6 +52,10 @@ export default function PluginPage() {
   }
 
   const manifest = currentPlugin.manifest;
+
+  if (manifest?.plugin.custom_ui) {
+    return <PluginIframe key={currentPlugin.file_name} plugin={currentPlugin} />;
+  }
 
   return (
     <PageLayout mode="tabs" title={currentPlugin.display_name} navigation tabs={manifest?.plugin.tabs}

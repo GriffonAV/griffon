@@ -44,6 +44,7 @@ export interface PluginManifest {
         description: string;
         tabs: string[];
         uuid: string;
+        custom_ui: boolean;
     };
     ui: {
         sections: Array<{
@@ -274,6 +275,7 @@ export function PluginProvider({ children }: { children: ReactNode }) {
 
             const normalizedManifest : PluginManifest = {
                 ...manifest,
+                plugin: { ...manifest.plugin, custom_ui: manifest.plugin.custom_ui ?? false },
                 store: manifest.store ?? {},
                 interactions: manifest.interactions ?? [],
             };

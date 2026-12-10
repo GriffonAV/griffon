@@ -21,6 +21,7 @@ mod manifests;
 mod path_placeholders;
 mod plugin_history;
 mod plugin_installer;
+mod plugin_ui;
 
 use manifests::load_plugin_manifest;
 use manifests::PluginManifest;
@@ -701,6 +702,13 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .manage(DaemonConnection(Mutex::new(None)))
         .manage(SchedulerRequestIds(Mutex::new(HashSet::new())))
+        .manage(plugin_ui::PluginUiPreviews::default())
+        .register_asynchronous_uri_scheme_protocol("pluginui", |context, request, responder| {
+            let app = context.app_handle().clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(app.state::<plugin_ui::PluginUiPreviews>().respond(&request));
+            });
+        })
         .setup(|app| {
             let app_handle = app.handle().clone();
 
@@ -757,6 +765,8 @@ fn main() {
             list_plugins,
             plugin_installer::delete_plugin,
             get_plugin_manifest,
+            plugin_ui::open_plugin_ui,
+            plugin_ui::close_plugin_ui,
             refresh_plugin,
             switch_status_plugin,
             switch_status_notification,

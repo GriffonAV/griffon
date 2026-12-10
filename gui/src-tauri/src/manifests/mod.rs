@@ -23,6 +23,8 @@ pub struct Plugin {
     pub author: String,
     pub description: String,
     pub uuid: String,
+    #[serde(default)]
+    pub custom_ui: bool,
 
     #[serde(default)]
     pub tabs: Vec<String>,
