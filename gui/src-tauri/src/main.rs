@@ -699,6 +699,7 @@ fn main() {
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_wdio::init())
         .manage(DaemonConnection(Mutex::new(None)))
         .manage(SchedulerRequestIds(Mutex::new(HashSet::new())))
         .setup(|app| {

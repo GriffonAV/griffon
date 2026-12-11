@@ -73,3 +73,7 @@ eicar*
 .data/
 
 FINAL_ATP.xlsx
+
+## npm
+
+**/node_modules
