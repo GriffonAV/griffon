@@ -703,6 +703,8 @@ fn main() {
         .manage(SchedulerRequestIds(Mutex::new(HashSet::new())))
         .setup(|app| {
             let app_handle = app.handle().clone();
+            let (reconnect_tx, reconnect_rx) = mpsc::channel::<()>();
+            app.manage(ReconnectSender(reconnect_tx));
 
             thread::spawn({
                 let app_handle = app_handle.clone();
@@ -732,7 +734,8 @@ fn main() {
                             run_reader_loop(stream.try_clone().unwrap(), app_handle.clone());
                         }
                         Err(e) => {
-                            let error_msg = format!("Failed to connect: {}", e);
+                            let error_msg =
+                                format!("Failed to connect to {}: {}", DAEMON_SOCK_PATH, e);
                             LOGGER_NETWORK.error(&error_msg);
 
                             let _ = app_handle.emit(
@@ -746,7 +749,13 @@ fn main() {
                     }
 
                     LOGGER_NETWORK.info("Waiting 10 seconds before reconnecting...");
-                    thread::sleep(std::time::Duration::from_secs(10));
+                    let retry_delay = std::time::Duration::from_secs(10);
+                    if let Err(mpsc::RecvTimeoutError::Disconnected) =
+                        reconnect_rx.recv_timeout(retry_delay)
+                    {
+                        thread::sleep(retry_delay);
+                    }
+                    while reconnect_rx.try_recv().is_ok() {}
                 }
             });
 

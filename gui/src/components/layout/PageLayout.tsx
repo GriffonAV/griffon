@@ -69,7 +69,7 @@ export const PageLayout: React.FC<PageProps> = ({
   }, [children, mode]);
 
   return (
-    <div className="bg-background text-foreground flex-1 flex-col m-2 rounded-md overflow-hidden flex">
+    <div className="@container/page bg-background text-foreground flex-1 flex-col m-2 rounded-md overflow-hidden flex min-w-0">
       {/* Header */}
       <div className="flex items-center border-b rounded-none p-2 gap-2">
         <Button className="cursor-pointer" variant={"ghost"} id="titlebar-maximize" title="maximize" onClick={toggleSidebar}>
@@ -116,7 +116,7 @@ export const PageLayout: React.FC<PageProps> = ({
       {/* Main Content Area */}
       <main
         ref={mainRef}
-        className={`flex flex-col m-2 ${navigation && tabs ? "" : "mt-6"} flex-1 overflow-auto sm:px-0 md:px-7 lg:px-36 gap-4 ${mode === "scroll" ? `items-start ${navigation && tabs ? "pb-[50vh]" : ""}` : "items-center"}`}
+        className={`flex flex-col m-2 ${navigation && tabs ? "" : "mt-6"} flex-1 overflow-auto px-0 @3xl/page:px-6 @5xl/page:px-12 @6xl/page:px-24 @7xl/page:px-36 gap-4 ${mode === "scroll" ? `items-start ${navigation && tabs ? "pb-[50vh]" : ""}` : "items-center"}`}
       >
         {mode === "scroll" ? (
           // Render all children, wrapped in refs for scrolling
