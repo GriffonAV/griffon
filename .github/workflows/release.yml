@@ -43,9 +43,12 @@ jobs:
     name: CI
     needs: [verify]
     uses: ./.github/workflows/ci.yml
+    # Must cover every scope a job in ci.yml requests, even unused ones
+    # (the paths-filter step in "changes" only runs on pull_request)
     permissions:
       contents: read
       checks: write
+      pull-requests: read
 
   # CI only checks advisories on PRs that touch dependencies, so a release
   # always runs the full check
@@ -120,7 +123,7 @@ jobs:
             | --- | --- | --- |
             | Scanner | `libgriffon_scanner-${{ needs.verify.outputs.version }}.zip` | Yes |
             | Cleaner | `libgriffon_cleaner-${{ needs.verify.outputs.version }}.zip` | Yes |
-            | Nmap | `libgriffon_nmap-${{ needs.verify.outputs.version }}.zip` | No |
+            | Nmap | `libgriffon_nmap-${{ needs.verify.outputs.version }}.zip` | Yes |
             | Docker Helper | `libdocker_helper-${{ needs.verify.outputs.version }}.zip` | No |
           generate_release_notes: true
           draft: false

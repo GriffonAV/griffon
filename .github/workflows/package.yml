@@ -150,3 +150,18 @@ jobs:
           getent group griffon
           test -f /lib/systemd/system/griffon-daemon.service || test -f /usr/lib/systemd/system/griffon-daemon.service
           test -f /etc/griffon/config_griffon_daemon.json
+
+      - name: Check bundled plugins
+        shell: bash
+        run: |
+          fail=0
+          for plugin in griffon_scanner griffon_cleaner griffon_nmap; do
+            for f in "/usr/lib/griffon/plugins/lib${plugin}.so" "/usr/lib/griffon/plugins/lib${plugin}.toml"; do
+              if [ -f "$f" ]; then
+                echo "✅ $f"
+              else
+                echo "❌ missing $f"; fail=1
+              fi
+            done
+          done
+          exit $fail

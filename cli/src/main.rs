@@ -43,6 +43,13 @@ fn start_reader_thread(mut read_sock: UnixStream) {
                 Ok(resp) => match resp {
                     InterfaceResponse::Ok { request_id: _ } => {}
                     InterfaceResponse::CallAccepted { request_id: _ } => {}
+                    InterfaceResponse::Schedules { request_id, .. }
+                    | InterfaceResponse::ScheduleSaved { request_id, .. }
+                    | InterfaceResponse::ScheduleDeleted { request_id } => {
+                        LOGGER.warn(format!(
+                            "Unexpected scheduler response for request {request_id}"
+                        ));
+                    }
                     InterfaceResponse::Plugins { plugins, .. } => {
                         println!(
                             "\n{0: <38} | {1: <15} | {2: <10} | FUNCTIONS",

@@ -148,7 +148,7 @@ export default function NmapScanResults({ element, store = {}, onAction }: Props
                           <TableCell>{port.service || "Unknown"}</TableCell>
                           <TableCell className="text-muted-foreground">
                             {serviceDetails(port) || "No version detected"}
-                            {(isHttp || serviceActions.length > 0) && (
+                            {onAction && (isHttp || serviceActions.length > 0) && (
                               <div className="mt-3 flex flex-wrap gap-2">
                                 {isHttp && (
                                   <>

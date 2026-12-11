@@ -71,3 +71,9 @@ eicar*
 
 *.zip
 .data/
+
+FINAL_ATP.xlsx
+
+## npm
+
+**/node_modules

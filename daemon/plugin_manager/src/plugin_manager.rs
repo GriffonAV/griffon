@@ -5,13 +5,16 @@ use nix::libc;
 use nix::sys::socket::{AddressFamily, SockFlag, SockType, socketpair};
 use std::collections::VecDeque;
 use std::io;
+use std::io::Write;
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::time::Duration;
 
+use ipc_protocol::ipc_header::MAX_PAYLOAD;
 use ipc_protocol::ipc_payload_interface::PluginInfoDto;
 use ipc_protocol::ipc_payload_runner::{
     CallPayload, Message, format_uuid_bytes, recv_message, send_message,
@@ -81,6 +84,36 @@ pub struct PluginManager {
 }
 
 const RUNNER_ENV: &str = "GRIFFON_RUNNER_BINARY";
+const RUNNER_WRITE_TIMEOUT: Duration = Duration::from_millis(250);
+
+#[derive(Debug)]
+enum RunnerSendError {
+    TimeoutConfiguration(io::Error),
+    FramePreparation(io::Error),
+    Write(io::Error),
+}
+
+fn send_runner_message(stream: &mut UnixStream, message: Message) -> Result<(), RunnerSendError> {
+    stream
+        .set_write_timeout(Some(RUNNER_WRITE_TIMEOUT))
+        .map_err(RunnerSendError::TimeoutConfiguration)?;
+    write_runner_frame(stream, message)
+}
+
+fn write_runner_frame(stream: &mut impl Write, message: Message) -> Result<(), RunnerSendError> {
+    let frame = message
+        .into_frame()
+        .map_err(RunnerSendError::FramePreparation)?;
+    if frame.payload.len() > MAX_PAYLOAD as usize {
+        return Err(RunnerSendError::FramePreparation(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "payload too large",
+        )));
+    }
+    // A failed write_all may have sent only part of the frame. The caller must
+    // discard this stream and stop the runner instead of sending another frame.
+    frame.write_to(stream).map_err(RunnerSendError::Write)
+}
 
 fn resolve_runner_binary() -> Result<PathBuf, String> {
     if let Ok(p) = std::env::var(RUNNER_ENV) {
@@ -109,6 +142,10 @@ fn resolve_runner_binary() -> Result<PathBuf, String> {
 impl PluginManager {
     pub fn new<P: AsRef<Path>>(dir: P) -> Self {
         let runner_binary = resolve_runner_binary().expect("runner binary not found");
+        Self::new_with_runner_binary(dir, runner_binary)
+    }
+
+    fn new_with_runner_binary<P: AsRef<Path>>(dir: P, runner_binary: PathBuf) -> Self {
         let (events_tx, events_rx) = mpsc::channel();
 
         Self {
@@ -299,37 +336,117 @@ impl PluginManager {
             data: call.clone(),
         };
 
-        let plugin = self
+        let pos = self
             .plugins_list
-            .iter_mut()
-            .find(|plugin| plugin.plugin_info.plugin_uuid == uuid)
+            .iter()
+            .position(|plugin| plugin.plugin_info.plugin_uuid == uuid)
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "plugin not found"))?;
 
-        if !plugin.enabled {
-            plugin_history::plugin_call_rejected(
-                &plugin.plugin_info,
-                request_id,
-                &call.fn_name,
-                "plugin_disabled",
-            );
+        let (plugin_info, send_result) = {
+            let plugin = &mut self.plugins_list[pos];
+            if !plugin.enabled {
+                plugin_history::plugin_call_rejected(
+                    &plugin.plugin_info,
+                    request_id,
+                    &call.fn_name,
+                    "plugin_disabled",
+                );
 
-            return Err(io::Error::other("plugin is disabled"));
+                return Err(io::Error::other("plugin is disabled"));
+            }
+
+            let plugin_info = plugin.plugin_info.clone();
+            let send_result = match plugin.fd.as_mut() {
+                Some(fd) => send_runner_message(fd, msg),
+                None => Err(RunnerSendError::FramePreparation(io::Error::new(
+                    io::ErrorKind::BrokenPipe,
+                    "plugin fd missing",
+                ))),
+            };
+            (plugin_info, send_result)
+        };
+        let plugin_name = plugin_info.name.clone();
+        let function_name = call.fn_name.clone();
+        let args_count = call.args.len();
+
+        match send_result {
+            Ok(()) => {
+                plugin_history::plugin_call_requested(
+                    &plugin_info,
+                    request_id,
+                    &function_name,
+                    args_count,
+                );
+                Ok(request_id)
+            }
+            Err(error) => Err(self.handle_runner_send_error(pos, &plugin_name, error)),
         }
+    }
 
-        plugin_history::plugin_call_requested(
-            &plugin.plugin_info,
-            request_id,
-            &call.fn_name,
-            call.args.len(),
-        );
+    fn handle_runner_send_error(
+        &mut self,
+        pos: usize,
+        plugin_name: &str,
+        error: RunnerSendError,
+    ) -> io::Error {
+        match error {
+            RunnerSendError::TimeoutConfiguration(error)
+            | RunnerSendError::FramePreparation(error) => {
+                LOGGER_PM_NETWORK.warn(format!(
+                    "Could not prepare call for plugin {plugin_name}: {error}"
+                ));
+                error
+            }
+            RunnerSendError::Write(error) => {
+                let reason = format!("Runner call write failed: {error}");
+                LOGGER_PM_NETWORK.error(format!(
+                    "Plugin {plugin_name} write failed; invalidating runner: {error}"
+                ));
+                self.invalidate_runner_after_write_failure(pos, reason.clone());
+                io::Error::new(error.kind(), reason)
+            }
+        }
+    }
 
-        let fd = plugin
-            .fd
-            .as_mut()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::BrokenPipe, "plugin fd missing"))?;
-
-        send_message(fd, msg)?;
-        Ok(request_id)
+    fn invalidate_runner_after_write_failure(&mut self, pos: usize, reason: String) {
+        let plugin = &mut self.plugins_list[pos];
+        let pid = plugin
+            .process
+            .as_ref()
+            .map(Child::id)
+            .unwrap_or(plugin.plugin_info.pid);
+        if let Some(mut process) = plugin.process.take() {
+            let kill_succeeded = match process.kill() {
+                Ok(()) => true,
+                Err(error) => {
+                    LOGGER_PM_NETWORK.error(format!(
+                        "Failed to kill runner {pid} after a write failure: {error}"
+                    ));
+                    false
+                }
+            };
+            match process.try_wait() {
+                Ok(Some(_)) => {}
+                Ok(None) | Err(_) => {
+                    if !kill_succeeded {
+                        LOGGER_PM_NETWORK.warn(format!(
+                            "Runner {pid} is still active after a failed kill; reaping in background"
+                        ));
+                    }
+                    std::thread::spawn(move || {
+                        if let Err(error) = process.wait() {
+                            LOGGER_PM_NETWORK.error(format!(
+                                "Failed to reap runner {pid} after a write failure: {error}"
+                            ));
+                        }
+                    });
+                }
+            }
+        }
+        plugin.fd = None;
+        plugin.enabled = false;
+        plugin.plugin_info.status = false;
+        let _ = self.events_tx.send(PluginEvent::Closed { pid, reason });
     }
 
     pub fn try_recv_event(&mut self) -> Option<PluginEvent> {
@@ -726,4 +843,218 @@ fn read_plugin_messages(
     });
 
     Ok(())
+}
+
+#[cfg(test)]
+mod runner_launch {
+    use super::PluginManager;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+
+    fn fake_runner(dir: &Path) -> std::path::PathBuf {
+        let runner = dir.join("fake-runner");
+        fs::write(&runner, "#!/bin/sh\nexit 0\n").expect("write fake runner");
+        let mut permissions = fs::metadata(&runner)
+            .expect("read fake runner metadata")
+            .permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(&runner, permissions).expect("make fake runner executable");
+        runner
+    }
+
+    #[test]
+    fn launch_runner_uses_fake_runner_without_loading_a_plugin() {
+        let temp_dir = tempfile::tempdir().expect("create temp directory");
+        let runner = fake_runner(temp_dir.path());
+        let plugin_path = temp_dir.path().join("example.so");
+
+        let manager = PluginManager::new_with_runner_binary(temp_dir.path(), runner);
+
+        let (mut child, _stream, info) = manager
+            .launch_runner(&plugin_path)
+            .expect("launch fake runner");
+
+        assert_eq!(info.name, "example.so");
+        assert_eq!(info.path, plugin_path.display().to_string());
+        assert!(info.status);
+        assert_eq!(info.pid, child.id());
+        assert!(child.wait().expect("wait for fake runner").success());
+    }
+}
+
+#[cfg(test)]
+mod runner_write_timeout {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn blocked_runner_write_times_out_and_invalidates_the_stream() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut manager = PluginManager::new_with_runner_binary(
+            directory.path(),
+            directory.path().join("runner"),
+        );
+        let plugin_uuid = [7; 16];
+        let (writer, _reader_that_does_not_read) = UnixStream::pair().unwrap();
+        manager.plugins_list.push(ManagedPlugin {
+            process: None,
+            fd: Some(writer),
+            enabled: true,
+            plugin_info: PluginInfoDto {
+                pid: 1234,
+                name: "fake-plugin".into(),
+                status: true,
+                plugin_uuid,
+                path: "fake-plugin.so".into(),
+                functions: vec!["work".into()],
+            },
+        });
+
+        let started = Instant::now();
+        let error = manager
+            .send_call(
+                plugin_uuid,
+                CallPayload {
+                    fn_name: "work".into(),
+                    args: vec!["x".repeat(900_000)],
+                },
+            )
+            .expect_err("the unread socket should fill and time out");
+        match error.kind() {
+            io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => {
+                assert!(!manager.plugins_list[0].enabled);
+                assert!(manager.plugins_list[0].fd.is_none());
+                assert!(matches!(
+                    manager.try_recv_event(),
+                    Some(PluginEvent::Closed { pid: 1234, .. })
+                ));
+            }
+            // A sandbox may reject setting SO_SNDTIMEO. This happens before
+            // the first frame byte and must leave the runner available.
+            io::ErrorKind::PermissionDenied => {
+                assert!(manager.plugins_list[0].enabled);
+                assert!(manager.plugins_list[0].plugin_info.status);
+                assert!(manager.plugins_list[0].fd.is_some());
+                assert!(manager.try_recv_event().is_none());
+            }
+            other => panic!("unexpected blocked socket error: {other:?}"),
+        }
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn timeout_configuration_failure_preserves_runner_and_pending_channel() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut manager = PluginManager::new_with_runner_binary(
+            directory.path(),
+            directory.path().join("runner"),
+        );
+        let plugin_uuid = [7; 16];
+        let (writer, _peer) = UnixStream::pair().unwrap();
+        manager.plugins_list.push(ManagedPlugin {
+            process: None,
+            fd: Some(writer),
+            enabled: true,
+            plugin_info: PluginInfoDto {
+                pid: 1234,
+                name: "fake-plugin".into(),
+                status: true,
+                plugin_uuid,
+                path: "fake-plugin.so".into(),
+                functions: vec!["work".into()],
+            },
+        });
+
+        let error = manager.handle_runner_send_error(
+            0,
+            "fake-plugin",
+            RunnerSendError::TimeoutConfiguration(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "sandbox denied socket option",
+            )),
+        );
+
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert!(manager.plugins_list[0].enabled);
+        assert!(manager.plugins_list[0].plugin_info.status);
+        assert!(manager.plugins_list[0].fd.is_some());
+        assert!(manager.try_recv_event().is_none());
+    }
+
+    #[test]
+    fn write_failure_after_timeout_setup_invalidates_runner() {
+        struct PartialThenBrokenWriter {
+            first_write: bool,
+            bytes_written: usize,
+        }
+        impl Write for PartialThenBrokenWriter {
+            fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+                if self.first_write {
+                    self.first_write = false;
+                    let count = buffer.len().min(5);
+                    self.bytes_written += count;
+                    Ok(count)
+                } else {
+                    Err(io::Error::new(
+                        io::ErrorKind::BrokenPipe,
+                        "fake partial write",
+                    ))
+                }
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let directory = tempfile::tempdir().unwrap();
+        let mut manager = PluginManager::new_with_runner_binary(
+            directory.path(),
+            directory.path().join("runner"),
+        );
+        let plugin_uuid = [7; 16];
+        let (writer, _peer) = UnixStream::pair().unwrap();
+        manager.plugins_list.push(ManagedPlugin {
+            process: None,
+            fd: Some(writer),
+            enabled: true,
+            plugin_info: PluginInfoDto {
+                pid: 1234,
+                name: "fake-plugin".into(),
+                status: true,
+                plugin_uuid,
+                path: "fake-plugin.so".into(),
+                functions: vec!["work".into()],
+            },
+        });
+
+        let mut writer = PartialThenBrokenWriter {
+            first_write: true,
+            bytes_written: 0,
+        };
+        let send_error = write_runner_frame(
+            &mut writer,
+            Message::Call {
+                request_id: 1,
+                data: CallPayload {
+                    fn_name: "work".into(),
+                    args: vec![],
+                },
+            },
+        )
+        .expect_err("the post-configuration write should fail");
+        assert_eq!(writer.bytes_written, 5);
+        assert!(matches!(send_error, RunnerSendError::Write(_)));
+        let error = manager.handle_runner_send_error(0, "fake-plugin", send_error);
+
+        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+        assert!(!manager.plugins_list[0].enabled);
+        assert!(!manager.plugins_list[0].plugin_info.status);
+        assert!(manager.plugins_list[0].fd.is_none());
+        assert!(matches!(
+            manager.try_recv_event(),
+            Some(PluginEvent::Closed { pid: 1234, reason }) if reason.contains("write failed")
+        ));
+    }
 }

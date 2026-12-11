@@ -8,14 +8,14 @@ Technical debt is tracked as issues with the
 [`tech-debt`](https://github.com/GriffonAV/griffon/issues?q=is%3Aissue+is%3Aopen+label%3Atech-debt)
 label, not in this file.
 
-Last reviewed: 2026-11-12
+Last reviewed: 2026-12-11
 
 ## Current focus
 
 | Track | Goal | Depends on | Status |
 | --- | --- | --- | --- |
 | [ABI v2](#1-abi-v2) | A typed, versioned contract between the daemon and plugins | Plugin SDK (done) | Next |
-| [UI v2](#2-ui-v2) | A GUI driven only by manifests, using generic components | ABI v2 (manifest schema) | Next |
+| [UI v2](#2-ui-v2) | A GUI driven only by manifests, using generic components | ABI v2 (manifest schema) | In progress |
 | [Sandboxing](#3-sandboxing) | A plugin only gets the rights it declares | ABI v2 (permissions in the manifest) | Planned |
 | [Plugin scheduling](#4-plugin-scheduling) | The daemon runs plugin functions on a schedule | ABI v2 (schedules in the manifest) | Planned |
 
@@ -71,7 +71,18 @@ Today the renderer has cases specific to some plugins (`scanner_*`, `cleaner_*`,
   expected components come out.
 - **Product:** a dashboard (daemon status, scheduled jobs, recent results) and
   plugin management (install, permissions, enable or disable, updates).
-- Related: [#239](https://github.com/GriffonAV/griffon/issues/239) (web app SDK for plugin front-ends).
+- **Simpler TOML now:** the manifest stays the way to describe a plugin UI for
+  the moment, made easier to write with `bind` and `call` shorthands and with
+  manifest errors shown in the GUI.
+- **Later, UI defined in Rust through the SDK:** typed builders produce the same
+  UI tree the renderer already understands, and UI events are sent to the
+  plugin, which owns its state and returns the updated state. This replaces
+  hand-written TOML and `[[interactions]]`.
+- **Plugin web UIs in an iframe were tried and set aside:** they would run
+  third-party JavaScript inside the GUI, which has no Content Security Policy
+  today (`csp: null` in `gui/src-tauri/tauri.conf.json`), the installer would
+  need to accept web assets, and each plugin would look different from the rest
+  of the app. Related: [#239](https://github.com/GriffonAV/griffon/issues/239).
 
 ## 3. Sandboxing
 

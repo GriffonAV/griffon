@@ -1,10 +1,10 @@
 use ipc_protocol::ipc_payload_interface::{
     parse_uuid_16, recv_interface_response, send_interface_request, InterfaceRequest,
-    InterfaceResponse,
+    InterfaceResponse, ScheduleDefinition,
 };
 use serde::Deserialize;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -444,6 +444,99 @@ fn refresh_plugin_inner(conn: &DaemonConnection, request_id: u32) -> Result<(), 
     Ok(())
 }
 
+struct SchedulerRequestIds(Mutex<HashSet<u32>>);
+
+fn send_scheduler_request(
+    conn: &DaemonConnection,
+    scheduler_requests: &SchedulerRequestIds,
+    request: &InterfaceRequest,
+    request_id: u32,
+) -> Result<(), String> {
+    scheduler_requests
+        .0
+        .lock()
+        .map_err(|e| e.to_string())?
+        .insert(request_id);
+
+    let result = (|| {
+        let mut sock_guard = conn.0.lock().map_err(|e| e.to_string())?;
+        let sock = sock_guard
+            .as_mut()
+            .ok_or_else(|| "Daemon not connected".to_string())?;
+
+        send_interface_request(sock, request, request_id).map_err(|e| e.to_string())
+    })();
+
+    if result.is_err() {
+        if let Ok(mut requests) = scheduler_requests.0.lock() {
+            requests.remove(&request_id);
+        }
+    }
+
+    result
+}
+
+#[tauri::command]
+fn list_schedules(
+    state: State<'_, DaemonConnection>,
+    scheduler_requests: State<'_, SchedulerRequestIds>,
+    request_id: u32,
+) -> Result<(), String> {
+    send_scheduler_request(
+        &state,
+        &scheduler_requests,
+        &InterfaceRequest::ListSchedules,
+        request_id,
+    )
+}
+
+#[tauri::command]
+fn save_schedule(
+    state: State<'_, DaemonConnection>,
+    scheduler_requests: State<'_, SchedulerRequestIds>,
+    id: Option<String>,
+    definition: ScheduleDefinition,
+    request_id: u32,
+) -> Result<(), String> {
+    send_scheduler_request(
+        &state,
+        &scheduler_requests,
+        &InterfaceRequest::SaveSchedule { id, definition },
+        request_id,
+    )
+}
+
+#[tauri::command]
+fn set_schedule_enabled(
+    state: State<'_, DaemonConnection>,
+    scheduler_requests: State<'_, SchedulerRequestIds>,
+    id: String,
+    enabled: bool,
+    request_id: u32,
+) -> Result<(), String> {
+    send_scheduler_request(
+        &state,
+        &scheduler_requests,
+        &InterfaceRequest::SetScheduleEnabled { id, enabled },
+        request_id,
+    )
+}
+
+#[tauri::command]
+fn delete_schedule(
+    state: State<'_, DaemonConnection>,
+    scheduler_requests: State<'_, SchedulerRequestIds>,
+    id: String,
+    request_id: u32,
+) -> Result<(), String> {
+    send_scheduler_request(
+        &state,
+        &scheduler_requests,
+        &InterfaceRequest::DeleteSchedule { id },
+        request_id,
+    )
+}
+
 struct ReconnectSender(mpsc::Sender<()>);
 
 #[tauri::command]
@@ -467,54 +560,93 @@ fn run_reader_loop(mut read_sock: UnixStream, app_handle: tauri::AppHandle) {
 
     loop {
         match recv_interface_response(&mut read_sock) {
-            Ok(resp) => match resp {
-                InterfaceResponse::SwitchDone { request_id, enable } => {
-                    let _ = app_handle.emit(
-                        "plugin-switch-done",
-                        serde_json::json!({ "request_id": request_id, "enable": enable }),
-                    );
+            Ok(resp) => {
+                let scheduler_request_id = match &resp {
+                    InterfaceResponse::Schedules { request_id, .. }
+                    | InterfaceResponse::ScheduleSaved { request_id, .. }
+                    | InterfaceResponse::ScheduleDeleted { request_id } => {
+                        let state = app_handle.state::<SchedulerRequestIds>();
+                        if let Ok(mut requests) = state.0.lock() {
+                            requests.remove(request_id);
+                        }
+                        Some(*request_id)
+                    }
+                    InterfaceResponse::Error { request_id, .. } => {
+                        let state = app_handle.state::<SchedulerRequestIds>();
+                        state
+                            .0
+                            .lock()
+                            .map(|mut requests| requests.remove(request_id))
+                            .unwrap_or(false)
+                            .then_some(*request_id)
+                    }
+                    _ => None,
+                };
+
+                if let Some(request_id) = scheduler_request_id {
+                    match serde_json::to_value(&resp) {
+                        Ok(response) => {
+                            let _ = app_handle.emit(
+                                "scheduler-response",
+                                serde_json::json!({ "request_id": request_id, "response": response }),
+                            );
+                        }
+                        Err(error) => LOGGER_NETWORK.error(format!(
+                            "Failed to serialize scheduler response {request_id}: {error}"
+                        )),
+                    }
                 }
-                InterfaceResponse::Ok { request_id: _ } => {}
-                InterfaceResponse::CallAccepted { request_id: _ } => {}
-                InterfaceResponse::Plugins {
-                    request_id,
-                    plugins,
-                } => {
-                    let _ = app_handle.emit(
-                        "plugins-updated",
-                        serde_json::json!({
-                            "request_id": request_id,
-                            "plugins": plugins,
-                        }),
-                    );
+
+                match resp {
+                    InterfaceResponse::SwitchDone { request_id, enable } => {
+                        let _ = app_handle.emit(
+                            "plugin-switch-done",
+                            serde_json::json!({ "request_id": request_id, "enable": enable }),
+                        );
+                    }
+                    InterfaceResponse::Ok { request_id: _ } => {}
+                    InterfaceResponse::CallAccepted { request_id: _ } => {}
+                    InterfaceResponse::Schedules { request_id, .. }
+                    | InterfaceResponse::ScheduleSaved { request_id, .. }
+                    | InterfaceResponse::ScheduleDeleted { request_id } => {
+                        LOGGER_NETWORK.debug(format!(
+                            "Forwarded scheduler response for request {request_id}"
+                        ));
+                    }
+                    InterfaceResponse::Plugins {
+                        request_id,
+                        plugins,
+                    } => {
+                        let _ = app_handle.emit(
+                            "plugins-updated",
+                            serde_json::json!({
+                                "request_id": request_id,
+                                "plugins": plugins,
+                            }),
+                        );
+                    }
+                    InterfaceResponse::Error {
+                        request_id,
+                        message,
+                    } => {
+                        LOGGER_NETWORK.error(&message);
+                        let _ = app_handle.emit(
+                            "plugin-error",
+                            serde_json::json!({
+                                "request_id": request_id,
+                                "message": message
+                            }),
+                        );
+                    }
+                    InterfaceResponse::CallResult {
+                        request_id,
+                        ok,
+                        output,
+                    } => {
+                        let _ = app_handle.emit("plugin-call-result", serde_json::json!({ "request_id": request_id, "ok": ok, "output": output }));
+                    }
                 }
-                InterfaceResponse::Error {
-                    request_id,
-                    message,
-                } => {
-                    LOGGER_NETWORK.error(&message);
-                    let _ = app_handle.emit(
-                        "plugin-error",
-                        serde_json::json!({
-                            "request_id": request_id,
-                            "message": message
-                        }),
-                    );
-                }
-                InterfaceResponse::CallResult {
-                    request_id,
-                    ok,
-                    output,
-                } => {
-                    let _ = app_handle.emit(
-                        "plugin-call-result",
-                        serde_json::json!({
-                            "request_id": request_id,
-                            "ok": ok, "output": output
-                        }),
-                    );
-                }
-            },
+            }
             Err(e) => {
                 let error_msg = format!("Reader thread stopped, failed to receive response: {}", e);
                 LOGGER_NETWORK.error(&error_msg);
@@ -534,6 +666,23 @@ fn run_reader_loop(mut read_sock: UnixStream, app_handle: tauri::AppHandle) {
                     *sock_guard = None;
                 }
 
+                if let Ok(mut requests) = app_handle.state::<SchedulerRequestIds>().0.lock() {
+                    for request_id in requests.drain() {
+                        let _ = app_handle.emit(
+                            "scheduler-response",
+                            serde_json::json!({
+                                "request_id": request_id,
+                                "response": {
+                                    "Error": {
+                                        "request_id": request_id,
+                                        "message": error_msg.clone()
+                                    }
+                                }
+                            }),
+                        );
+                    }
+                }
+
                 // 3. Break the loop to trigger the reconnect sleep
                 break;
             }
@@ -550,9 +699,13 @@ fn main() {
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_wdio::init())
         .manage(DaemonConnection(Mutex::new(None)))
+        .manage(SchedulerRequestIds(Mutex::new(HashSet::new())))
         .setup(|app| {
             let app_handle = app.handle().clone();
+            let (reconnect_tx, reconnect_rx) = mpsc::channel::<()>();
+            app.manage(ReconnectSender(reconnect_tx));
 
             thread::spawn({
                 let app_handle = app_handle.clone();
@@ -582,7 +735,8 @@ fn main() {
                             run_reader_loop(stream.try_clone().unwrap(), app_handle.clone());
                         }
                         Err(e) => {
-                            let error_msg = format!("Failed to connect: {}", e);
+                            let error_msg =
+                                format!("Failed to connect to {}: {}", DAEMON_SOCK_PATH, e);
                             LOGGER_NETWORK.error(&error_msg);
 
                             let _ = app_handle.emit(
@@ -596,7 +750,13 @@ fn main() {
                     }
 
                     LOGGER_NETWORK.info("Waiting 10 seconds before reconnecting...");
-                    thread::sleep(std::time::Duration::from_secs(10));
+                    let retry_delay = std::time::Duration::from_secs(10);
+                    if let Err(mpsc::RecvTimeoutError::Disconnected) =
+                        reconnect_rx.recv_timeout(retry_delay)
+                    {
+                        thread::sleep(retry_delay);
+                    }
+                    while reconnect_rx.try_recv().is_ok() {}
                 }
             });
 
@@ -611,6 +771,10 @@ fn main() {
             switch_status_plugin,
             switch_status_notification,
             call_plugin,
+            list_schedules,
+            save_schedule,
+            set_schedule_enabled,
+            delete_schedule,
             plugin_history::get_plugin_history,
             plugin_installer::install_plugin_zip,
             force_reconnect,

@@ -6,6 +6,7 @@
     "main"
   ],
   "permissions": [
+    "core:default",
     "core:app:allow-version",
     "core:window:default",
     "core:window:allow-start-dragging",
@@ -15,6 +16,7 @@
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "opener:default",
+    "wdio:default",
     {
       "identifier": "opener:allow-open-path",
       "allow": [
