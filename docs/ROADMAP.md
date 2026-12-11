@@ -29,9 +29,9 @@ third-party plugin cannot.
 #### Problems in the current system
 
 - **The GUI hardcodes plugin-specific components.**
-  `gui/src/renderer/GriffonElementRenderer.tsx` has cases such as
+  `gui/src/manifest/renderer/GriffonElementRenderer.tsx` has cases such as
   `scanner_table`, `cleaner_candidate_list` and `nmap_scan_form`, backed by
-  `Scanner*`, `Cleaner*` and `Nmap*` components in `gui/src/components/griffon/`.
+  `Scanner*`, `Cleaner*` and `Nmap*` components in `gui/src/plugins/`.
   A third-party plugin can never get the same UI, and changing a plugin means
   changing the GUI.
 - **The metadata from `init()` is magic strings.** `init()` returns key/value pairs, and

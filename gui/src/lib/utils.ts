@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import { renderTemplate } from "./griffonTemplate.ts";
+import { renderTemplate } from "@/manifest/engine/griffonTemplate";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));

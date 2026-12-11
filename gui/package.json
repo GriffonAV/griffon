@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "test": "node --experimental-strip-types --test src/lib/cleanerSelection.test.ts src/lib/scheduledResult.test.ts src/lib/griffonSteps.test.ts src/lib/daemonDiagnostics.test.ts src/lib/griffonManifest.test.ts src/lib/griffonTemplate.test.ts",
+    "test": "node --experimental-strip-types --test src/plugins/cleaner/cleanerSelection.test.ts src/components/settings/scheduledResult.test.ts src/manifest/engine/griffonSteps.test.ts src/components/daemon/daemonDiagnostics.test.ts src/manifest/engine/griffonManifest.test.ts src/manifest/engine/griffonTemplate.test.ts",
     "preview": "vite preview",
     "lint": "eslint . --ext .ts,.tsx",
     "lint:fix": "eslint . --ext .ts,.tsx --fix",

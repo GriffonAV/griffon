@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef } from "react";
 import { Link, useParams } from "react-router-dom";
 import { usePlugins } from "@/bindings/PluginContext";
-import GriffonSectionRenderer from "@/renderer/GriffonSectionRenderer";
-import type { GriffonSection } from "@/components/types";
-import { useGriffonStore } from "@/hooks/useGriffonStore";
+import GriffonSectionRenderer from "@/manifest/renderer/GriffonSectionRenderer";
+import type { GriffonSection } from "@/manifest/types";
+import { useGriffonStore } from "@/manifest/engine/useGriffonStore";
 import { PageLayout } from "@/components/layout/PageLayout";
 import { Button } from "@/components/ui/button";
-import ManifestIssues from "@/components/plugin/ManifestIssues";
-import { expandCallShorthands, validateManifest } from "@/lib/griffonManifest";
-import { GriffonRuntimeContext } from "@/renderer/griffonRuntime";
+import ManifestIssues from "@/manifest/renderer/ManifestIssues";
+import { expandCallShorthands, validateManifest } from "@/manifest/engine/griffonManifest";
+import { GriffonRuntimeContext } from "@/manifest/renderer/griffonRuntime";
 
 export default function PluginPage() {
   const { name } = useParams();

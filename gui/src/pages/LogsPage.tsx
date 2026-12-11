@@ -2,7 +2,7 @@ import { useEffect, useState, useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { History, RefreshCw, Filter, ChevronRight, ChevronDown } from "lucide-react";
 
-import { NoPluginLayout } from "@/bindings/component/layout/NoPluginLayout";
+import { NoPluginLayout } from "@/components/layout/NoPluginLayout";
 import { PageLayout } from "@/components/layout/PageLayout";
 import { Button } from "@/components/ui/button";
 
