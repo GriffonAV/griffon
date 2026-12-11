@@ -97,6 +97,14 @@ fn install_plugin_zip_dev(zip_source: &Path) -> Result<InstalledPlugin, String> 
     let mut archive = zip::ZipArchive::new(zip_file)
         .map_err(|error| format!("Failed to read ZIP archive: {error}"))?;
 
+    let entry_names = archive
+        .file_names()
+        .map(|name| name.map(|name| name.into_owned()))
+        .collect::<Result<Vec<String>, _>>()
+        .map_err(|error| format!("Failed to read ZIP archive entries: {error}"))?;
+
+    ensure_matching_plugin_names(entry_names.iter().map(String::as_str))?;
+
     let mut installed_toml: Option<PathBuf> = None;
     let mut installed_so: Option<PathBuf> = None;
 
@@ -157,6 +165,51 @@ fn install_plugin_zip_dev(zip_source: &Path) -> Result<InstalledPlugin, String> 
         so_path: so_path.to_string_lossy().into_owned(),
         plugin_dir: plugin_dir.to_string_lossy().into_owned(),
     })
+}
+
+#[cfg(debug_assertions)]
+fn ensure_matching_plugin_names<'a>(
+    entry_names: impl Iterator<Item = &'a str>,
+) -> Result<(), String> {
+    let mut manifest: Option<String> = None;
+    let mut library: Option<String> = None;
+
+    for entry_name in entry_names {
+        let path = Path::new(entry_name);
+        let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        let extension = path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+
+        match extension.as_str() {
+            "toml" if manifest.is_none() => manifest = Some(file_name.to_string()),
+            "so" if library.is_none() => library = Some(file_name.to_string()),
+            _ => {}
+        }
+    }
+
+    let (Some(manifest), Some(library)) = (manifest, library) else {
+        return Ok(());
+    };
+
+    let manifest_stem = Path::new(&manifest)
+        .file_stem()
+        .and_then(|stem| stem.to_str());
+    let library_stem = Path::new(&library)
+        .file_stem()
+        .and_then(|stem| stem.to_str());
+
+    match (manifest_stem, library_stem) {
+        (Some(manifest_stem), Some(library_stem)) if manifest_stem == library_stem => Ok(()),
+        (_, Some(library_stem)) => Err(format!(
+            "The manifest and the library must have the same name: found {manifest} and {library}. Rename the manifest to {library_stem}.toml"
+        )),
+        _ => Err(format!("Invalid shared library file name: {library}")),
+    }
 }
 
 #[cfg(not(debug_assertions))]
@@ -406,5 +459,32 @@ fn format_helper_error(status_code: Option<i32>, stderr: &[u8], operation: &str)
         None => {
             format!("{operation} was terminated unexpectedly")
         }
+    }
+}
+
+#[cfg(all(test, debug_assertions))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matching_names_are_accepted() {
+        let entries = ["libmy_plugin.so", "libmy_plugin.toml", "README.md"];
+        assert!(ensure_matching_plugin_names(entries.into_iter()).is_ok());
+    }
+
+    #[test]
+    fn mismatched_names_are_rejected_before_extraction() {
+        let entries = ["libmy_plugin.so", "my_plugin.toml"];
+        let error = ensure_matching_plugin_names(entries.into_iter()).unwrap_err();
+        assert!(
+            error.contains("Rename the manifest to libmy_plugin.toml"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn names_inside_folders_are_compared_by_file_name() {
+        let entries = ["build/libmy_plugin.so", "libmy_plugin.toml"];
+        assert!(ensure_matching_plugin_names(entries.into_iter()).is_ok());
     }
 }

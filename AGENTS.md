@@ -147,7 +147,7 @@ Trace request identifiers, error propagation and notifications in both direction
 | Dynamic library loading | [plugin host](daemon/plugin_host/src/lib.rs) |
 | Wire formats | [IPC source](shared/ipc_protocol/src/lib.rs), [protocol guide](shared/ipc_protocol/ipc-protocol.md) |
 | ABI and handler routing | [plugin interface](shared/plugin_interface/src/lib.rs), [SDK router](shared/plugin_sdk/src/router.rs) |
-| Manifest-driven UI | [manifest parser](gui/src-tauri/src/manifests/mod.rs), [renderer](gui/src/renderer/GriffonElementRenderer.tsx), [template manifest](plugins/plugin_template/plugin_template.toml) |
+| Manifest-driven UI | [manifest parser](gui/src-tauri/src/manifests/mod.rs), [renderer](gui/src/renderer/GriffonElementRenderer.tsx), [template manifest](plugins/plugin_template/libplugin_template.toml) |
 | Privileged plugin installation | [installer](plugin-installer/src/main.rs), [Tauri integration](gui/src-tauri/src/plugin_installer.rs) |
 
 Plugins are loaded into runner processes. Process separation alone does not prove
@@ -166,7 +166,7 @@ restricted permissions, filesystem isolation or protection from malicious plugin
   targets, subprocess failures, result parsing and history. Use mocked executables
   or explicitly authorized local test targets.
 - [Plugin template](plugins/plugin_template/src/lib.rs): consult with its
-  [manifest](plugins/plugin_template/plugin_template.toml), the actual SDK and
+  [manifest](plugins/plugin_template/libplugin_template.toml), the actual SDK and
   exported function definitions when changing a plugin contract.
 
 ## Environment and existing evidence

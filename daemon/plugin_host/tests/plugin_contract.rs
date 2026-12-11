@@ -27,7 +27,7 @@ const PLUGINS: &[(&str, &str)] = &[
     ),
     (
         "plugin_template",
-        "plugins/plugin_template/plugin_template.toml",
+        "plugins/plugin_template/libplugin_template.toml",
     ),
 ];
 
@@ -191,6 +191,16 @@ fn check_contract(package: &str, manifest_path: &str) {
     let uuid = uuid::Uuid::parse_str(&info.uuid)
         .unwrap_or_else(|e| panic!("{package}: invalid UUID {:?}: {e}", info.uuid));
     assert!(!uuid.is_nil(), "{package}: UUID is nil");
+
+    let manifest_name = Path::new(manifest_path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    assert_eq!(
+        manifest_name,
+        format!("lib{package}.toml"),
+        "{package}: the manifest must be named after the library so the GUI can find it"
+    );
 
     let manifest = load_manifest(manifest_path);
     let header = manifest["plugin"]

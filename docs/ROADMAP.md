@@ -267,13 +267,6 @@ first-party ones.
 
 - Only generic components (see 1.1), driven entirely by manifests.
 - Typed manifest and payload types shared with Rust (generated from the JSON Schema).
-- **Plugin UI defined in Rust through the SDK** instead of hand-written TOML: typed
-  builders produce the same UI tree the renderer already understands, and UI
-  events are sent to the plugin, which owns its state and returns the updated
-  state. This replaces `[[interactions]]`. Until then the TOML stays, simplified
-  with `bind`, `call` and manifest validation in the GUI. Plugin-provided web UIs
-  in an iframe are not the default: they would run third-party JavaScript in the
-  GUI (which has no CSP today) and need the installer to accept web assets.
 - Dashboard: daemon status, scheduled jobs, recent results.
 - Plugin management: install, permissions, enable or disable, updates.
 

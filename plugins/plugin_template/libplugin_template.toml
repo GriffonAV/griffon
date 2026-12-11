@@ -1,0 +1,56 @@
+[plugin]
+name = "Plugin Template"
+id = "d0c90f71-b15c-4b7d-afb0-033316c871f9"
+uuid = "d0c90f71-b15c-4b7d-afb0-033316c871f9"
+version = "1.0.0"
+author = "Griffon"
+description = "A minimal plugin: type a name and the plugin answers."
+tabs = ["main"]
+
+[store.data]
+error = ""
+
+[store.data.request]
+name = ""
+
+[store.data.result]
+message = ""
+
+[[ui.sections]]
+id = "greeting"
+tab = "main"
+
+[[ui.sections.contents]]
+type = "text"
+id = "title"
+name = "Say hello"
+variant = "title"
+
+[[ui.sections.contents]]
+type = "input"
+id = "name_input"
+label = "Your name"
+placeholder = "Ada"
+bind = "data.request.name"
+
+[[ui.sections.contents]]
+type = "button"
+id = "greet_button"
+name = "Greet"
+call = "greet"
+args = "data.request"
+result = "data.result"
+error = "data.error"
+
+[[ui.sections.contents]]
+type = "text"
+id = "greeting_text"
+name = "{{data.result.message}}"
+variant = "body"
+
+[[ui.sections.contents]]
+type = "text"
+id = "error_text"
+name = "{{data.error}}"
+variant = "caption"
+tone = "danger"
