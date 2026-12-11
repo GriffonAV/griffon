@@ -65,7 +65,7 @@ export default function PluginPage() {
         return (
           <div className="flex flex-col h-full w-full gap-4" key={tab}>
             {tabSections.map((section, index) => (
-              <div key={section.id} className="mx-5">
+              <div key={section.id} className="@3xl/page:mx-5">
                 <GriffonSectionRenderer
                   section={section as GriffonSection}
                   store={store}

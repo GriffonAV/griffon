@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { ChevronRight } from "lucide-react";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import type { PluginManifest } from "@/bindings/PluginContext";
 import GriffonElementRenderer from "@/renderer/GriffonElementRenderer";
 import type { ScheduleDto } from "@/services/schedulerService";
@@ -190,13 +196,14 @@ export default function SchedulerExecutionResult({
   if (!schedule.last_execution) return null;
 
   return (
-    <details className="basis-full min-w-0 rounded-md border border-border">
-      <summary className="cursor-pointer px-3 py-2 text-sm font-medium">
+    <Collapsible className="group/result basis-full min-w-0 rounded-md border border-border">
+      <CollapsibleTrigger className="flex w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-medium transition-colors hover:bg-muted/50">
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]/result:rotate-90" />
         View execution result
-      </summary>
-      <div className="min-w-0 border-t border-border p-3">
+      </CollapsibleTrigger>
+      <CollapsibleContent className="min-w-0 border-t border-border p-3">
         <SchedulerResultBody schedule={schedule} pluginName={pluginName} />
-      </div>
-    </details>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }

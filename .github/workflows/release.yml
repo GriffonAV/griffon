@@ -123,7 +123,7 @@ jobs:
             | --- | --- | --- |
             | Scanner | `libgriffon_scanner-${{ needs.verify.outputs.version }}.zip` | Yes |
             | Cleaner | `libgriffon_cleaner-${{ needs.verify.outputs.version }}.zip` | Yes |
-            | Nmap | `libgriffon_nmap-${{ needs.verify.outputs.version }}.zip` | No |
+            | Nmap | `libgriffon_nmap-${{ needs.verify.outputs.version }}.zip` | Yes |
             | Docker Helper | `libdocker_helper-${{ needs.verify.outputs.version }}.zip` | No |
           generate_release_notes: true
           draft: false

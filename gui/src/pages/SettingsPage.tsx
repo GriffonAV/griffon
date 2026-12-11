@@ -35,7 +35,7 @@ export default function SettingsPage() {
       tabs={["Appearance", "Notifications", "Extensions", "About"]}
     >
       {/* --- APPEARANCE TAB --- */}
-      <div title="Appearance" className="mt-2 w-full">
+      <div title="Appearance" className="w-full">
         <section className="rounded-md border border-border bg-card p-6 shadow-sm">
           <h2 className="text-lg font-semibold">Appearance</h2>
           <div className="mt-6 flex flex-col gap-4">
@@ -48,7 +48,7 @@ export default function SettingsPage() {
         </section>
       </div>
 
-      <div title="Notifications" className="mt-2 w-full">
+      <div title="Notifications" className="w-full">
         <section className="rounded-md border border-border bg-card p-6 shadow-sm">
           <h2 className="text-lg font-semibold">Notifications</h2>
 
@@ -63,7 +63,7 @@ export default function SettingsPage() {
       </div>
 
       {/* --- EXTENSIONS TAB --- */}
-      <div title="Extensions" className="mt-2 w-full">
+      <div title="Extensions" className="w-full">
         <section className="rounded-md border border-border bg-card p-6 shadow-sm">
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -123,7 +123,7 @@ export default function SettingsPage() {
         </section>
       </div>
 
-      <div title="About" className="mt-2 w-full">
+      <div title="About" className="w-full">
         <section className="rounded-md border border-border bg-card p-6 shadow-sm">
           <h2 className="text-lg font-semibold mb-2">About Griffon</h2>
           <p className="text-sm text-muted-foreground flex items-center gap-2">
