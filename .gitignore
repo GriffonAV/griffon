@@ -71,3 +71,8 @@ eicar*
 
 *.zip
 .data/
+
+
+## npm
+
+**/node_modules
