@@ -1,5 +1,6 @@
 import { useContext } from "react";
 import { resolveFromPath } from "@/lib/utils";
+import { evaluateCondition } from "@/lib/griffonTemplate";
 import { GriffonRuntimeContext } from "@/renderer/griffonRuntime";
 import GriffonText from "@/components/griffon/GriffonText";
 import GriffonButton from "@/components/griffon/GriffonButton";
@@ -47,6 +48,16 @@ export default function GriffonElementRenderer({
 }: GriffonElementRendererProps) {
   const runtime = useContext(GriffonRuntimeContext);
   const resolvedStore = store ?? runtime?.store ?? {};
+  const resolve = (path: string) => resolveFromPath(path, { store: resolvedStore });
+
+  if (typeof element.visible_if === "string" && !evaluateCondition(element.visible_if, resolve)) {
+    return null;
+  }
+
+  if (typeof element.disabled_if === "string" && evaluateCondition(element.disabled_if, resolve)) {
+    element = { ...element, disabled: true };
+  }
+
   const commonProps = {
     element,
     store: resolvedStore,

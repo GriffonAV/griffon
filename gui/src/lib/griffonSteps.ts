@@ -116,3 +116,24 @@ export function replayWrites(root: StoreValue, writes: StoreWrite[]): StoreValue
     root,
   );
 }
+
+export type CallOutcomeWrite = { path: string; value: unknown; allowNewKey: boolean };
+
+export function callOutcomeWrites(
+  result: unknown,
+  failure: string | null,
+  key?: string,
+  errorKey?: string,
+): CallOutcomeWrite[] {
+  if (failure !== null && errorKey) {
+    return [{ path: errorKey, value: failure, allowNewKey: true }];
+  }
+  const writes: CallOutcomeWrite[] = [];
+  if (failure === null && errorKey) {
+    writes.push({ path: errorKey, value: "", allowNewKey: true });
+  }
+  if (key) {
+    writes.push({ path: key, value: result, allowNewKey: false });
+  }
+  return writes;
+}

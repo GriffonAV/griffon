@@ -178,8 +178,7 @@ export type TableColumn = {
   label: string;
   hide?: boolean;
   transmit?: boolean;
-  /** Display format of the cell value. */
-  format?: "datetime";
+  format?: "bytes" | "duration" | "datetime" | "number";
 };
 
 export type ScannerTableColumn = {
@@ -206,6 +205,8 @@ export type TableElement = BaseElement & {
   action?: string;
   /** Store path of the selected (transmitted) values; makes the checkboxes controlled. */
   selected?: string;
+  selectable?: boolean;
+  empty_text?: string;
 };
 
 export type GriffonInteractionStep =

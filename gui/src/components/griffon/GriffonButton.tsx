@@ -2,17 +2,26 @@ import { Button } from "@/components/ui/button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "../ui/alert-dialog";
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
+import { resolveTemplate } from "@/lib/utils";
 
 interface GriffonButtonProps {
     element: any;
+    store?: Record<string, unknown>;
     confirmation?: "Are you sure you want to perform this action?";
     onAction?: (action: string, event?: any) => Promise<void>;
 }
 
 export default function GriffonButton({
     element,
+    store = {},
     onAction,
 }: GriffonButtonProps) {
+    const label = typeof element.name === "string" ? resolveTemplate(element.name, { store }) : element.name;
+    const confirmation =
+        typeof element.confirmation === "string"
+            ? resolveTemplate(element.confirmation, { store })
+            : element.confirmation;
+    const disabled = element.disabled === true;
     const variant =
         element.variant === "primary"
             ? "default"
@@ -30,7 +39,7 @@ export default function GriffonButton({
                 : "default";
 
     async function handleClick() {
-        if (!element.action || loading) return;
+        if (!element.action || loading || disabled) return;
 
         setLoading(true);
 
@@ -54,8 +63,8 @@ export default function GriffonButton({
                 element.confirmation ? (
                     <AlertDialog>
                         <AlertDialogTrigger asChild>
-                            <Button variant={variant} size={size}>
-                                {element.name}
+                            <Button variant={variant} size={size} disabled={disabled}>
+                                {label}
                             </Button>
                         </AlertDialogTrigger>
 
@@ -66,7 +75,7 @@ export default function GriffonButton({
                                 <AlertDialogDescription asChild>
                                     <div className="flex flex-col gap-3 mt-2 text-sm text-muted-foreground">
                                         <p>
-                                            {element.confirmation}
+                                            {confirmation}
                                         </p>
                                         {element.irreversible === true && (
                                             <p className="text-xs text-muted-foreground">
@@ -94,8 +103,8 @@ export default function GriffonButton({
                     </AlertDialog>
                 ) : (
 
-                    <Button variant={variant} size={size} onClick={handleClick}>
-                        { element.name }
+                    <Button variant={variant} size={size} onClick={handleClick} disabled={disabled}>
+                        {label}
                         { loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" /> }
                     </Button>
                 )

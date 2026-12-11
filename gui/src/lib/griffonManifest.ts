@@ -1,4 +1,7 @@
 import { storePathKeys } from "./griffonSteps.ts";
+import { VALUE_FORMATS, isValueFormat, parseCondition, templateExpressions } from "./griffonTemplate.ts";
+
+const TEMPLATED_FIELDS = ["name", "description", "confirmation", "empty_text"];
 
 export const GENERIC_ELEMENT_TYPES = [
   "text",
@@ -322,6 +325,42 @@ export function validateManifest(manifest: ManifestShape): ManifestIssue[] {
       continue;
     }
     if (!genericTypes.has(type)) usesOnlyGenericElements = false;
+
+    for (const field of ["visible_if", "disabled_if"]) {
+      const condition = element[field];
+      if (condition === undefined) continue;
+      const parsed = typeof condition === "string" ? parseCondition(condition) : "must be a condition string.";
+      if (typeof parsed === "string") {
+        issues.push({ severity: "error", location, message: `\`${field}\` ${parsed}` });
+      }
+    }
+
+    for (const field of TEMPLATED_FIELDS) {
+      const template = element[field];
+      if (typeof template !== "string") continue;
+      for (const { format } of templateExpressions(template)) {
+        if (format !== undefined && !isValueFormat(format)) {
+          issues.push({
+            severity: "warning",
+            location,
+            message: `unknown format "${format}" in \`${field}\`; the raw value is shown. Known formats: ${VALUE_FORMATS.join(", ")}.`,
+          });
+        }
+      }
+    }
+
+    if (Array.isArray(element.columns)) {
+      for (const column of element.columns as Array<Record<string, unknown>>) {
+        const format = column?.format;
+        if (format !== undefined && (typeof format !== "string" || !isValueFormat(format))) {
+          issues.push({
+            severity: "warning",
+            location,
+            message: `column ${JSON.stringify(column?.key)} has unknown format ${JSON.stringify(format)}; the raw value is shown. Known formats: ${VALUE_FORMATS.join(", ")}.`,
+          });
+        }
+      }
+    }
 
     if (element.bind !== undefined) {
       if (!bindableTypes.has(type)) {

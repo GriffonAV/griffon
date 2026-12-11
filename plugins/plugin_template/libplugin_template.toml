@@ -39,6 +39,7 @@ id = "greet_button"
 name = "Greet"
 call = "greet"
 args = "data.request"
+disabled_if = "!data.request.name"
 result = "data.result"
 error = "data.error"
 

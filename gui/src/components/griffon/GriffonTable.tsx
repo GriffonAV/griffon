@@ -8,7 +8,8 @@ import {
 } from "@/components/ui/table";
 import type { TableColumn, TableElement, TableRowData } from "@/components/types";
 import { resolveFromPath, resolveTemplate } from "@/lib/utils";
-import { formatDateTime } from "@/lib/formatDateTime";
+import { formatValue } from "@/lib/griffonTemplate";
+import { isSelectableTable } from "@/lib/griffonTable";
 import { Checkbox } from "../ui/checkbox";
 
 type Props = {
@@ -22,10 +23,6 @@ function getTransmitValues(columns: TableColumn[], row: TableRowData): unknown[]
   return columns.filter((column) => column.transmit).map((column) => row[column.key]);
 }
 
-function formatCell(column: TableColumn, value: unknown): string {
-  if (column.format === "datetime") return formatDateTime(value);
-  return String(value ?? "");
-}
 
 export default function GriffonTable({ element, store = {}, onAction }: Props) {
   const store_data = element.from ? resolveFromPath(element.from, { store }) : null;
@@ -37,13 +34,16 @@ export default function GriffonTable({ element, store = {}, onAction }: Props) {
     ? resolveFromPath(element.selected, { store })
     : undefined;
   const selected: unknown[] = Array.isArray(selectedValue) ? selectedValue : [];
+  const selectable = isSelectableTable(element);
+  const emptyText =
+    typeof element.empty_text === "string" ? resolveTemplate(element.empty_text, { store }) : "";
 
   return (
     <div id={element.id} className="w-full overflow-x-auto rounded-md border">
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead key="select">Select</TableHead>
+            {selectable && <TableHead key="select">Select</TableHead>}
             {visibleColumns.map((column) => (
               <TableHead key={column.key}>{column.label}</TableHead>
             ))}
@@ -51,6 +51,16 @@ export default function GriffonTable({ element, store = {}, onAction }: Props) {
         </TableHeader>
 
         <TableBody>
+          {rows.length === 0 && emptyText && (
+            <TableRow>
+              <TableCell
+                colSpan={visibleColumns.length + (selectable ? 1 : 0)}
+                className="text-center text-muted-foreground"
+              >
+                {emptyText}
+              </TableCell>
+            </TableRow>
+          )}
           {rows.map((row, rowIndex) => {
             const transmitted = getTransmitValues(columns, row);
             // Same string form as the `{{event.value}}` template stored by
@@ -64,19 +74,21 @@ export default function GriffonTable({ element, store = {}, onAction }: Props) {
 
             return (
               <TableRow key={rowKey}>
-                <TableCell>
-                  <Checkbox
-                    checked={element.selected ? selected.includes(selectionValue) : undefined}
-                    onCheckedChange={(checked) => {
-                      onAction?.(element.action ?? "", {
-                        value: transmitted,
-                        checked: checked === true,
-                      });
-                    }}
-                  />
-                </TableCell>
+                {selectable && (
+                  <TableCell>
+                    <Checkbox
+                      checked={element.selected ? selected.includes(selectionValue) : undefined}
+                      onCheckedChange={(checked) => {
+                        onAction?.(element.action ?? "", {
+                          value: transmitted,
+                          checked: checked === true,
+                        });
+                      }}
+                    />
+                  </TableCell>
+                )}
                 {visibleColumns.map((column) => (
-                  <TableCell key={column.key}>{formatCell(column, row[column.key])}</TableCell>
+                  <TableCell key={column.key}>{formatValue(row[column.key], column.format)}</TableCell>
                 ))}
               </TableRow>
             );

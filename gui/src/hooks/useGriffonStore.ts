@@ -3,6 +3,7 @@ import type { PluginManifest, InteractionStep } from "@/bindings/PluginContext";
 import { usePlugins } from "@/bindings/PluginContext";
 import { resolveFromPath, resolveTemplate } from "@/lib/utils";
 import {
+    callOutcomeWrites,
     errorMessage,
     pluginFailureMessage,
     removeMatching,
@@ -123,19 +124,11 @@ async function CallPlgFnStep(
     const failure = pluginFailureMessage(returnValue);
     if (failure !== null) {
         console.error(`Plugin function "${step.fn}" failed:`, failure);
-        // With an errorKey the manifest has a dedicated place for the error,
-        // so the error envelope must not replace the previous result shape.
-        if (errorKey) {
-            setByPath(ctx, errorKey, failure, true);
-            return;
-        }
     }
 
-    if (step.key) {
-        setByPath(ctx, step.key, result);
+    for (const write of callOutcomeWrites(result, failure, step.key, errorKey)) {
+        setByPath(ctx, write.path, write.value, write.allowNewKey);
     }
-
-    return;
 }
 
 async function executeStep(

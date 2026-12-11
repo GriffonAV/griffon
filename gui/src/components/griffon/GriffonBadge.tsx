@@ -1,8 +1,10 @@
 import { Badge } from "@/components/ui/badge";
 import type { BadgeElement } from "@/components/types";
+import { resolveTemplate } from "@/lib/utils";
 
 type Props = {
   element: BadgeElement;
+  store?: Record<string, unknown>;
 };
 
 function mapVariant(
@@ -23,8 +25,9 @@ function mapVariant(
   }
 }
 
-export default function GriffonBadge({ element }: Props) {
+export default function GriffonBadge({ element, store = {} }: Props) {
   const isSuccess = element.variant === "success";
+  const label = typeof element.name === "string" ? resolveTemplate(element.name, { store }) : element.name;
 
   return (
     <Badge
@@ -32,7 +35,7 @@ export default function GriffonBadge({ element }: Props) {
       variant={mapVariant(element.variant)}
       className={isSuccess ? "bg-green-600 hover:bg-green-600 text-white" : ""}
     >
-      {element.name}
+      {label}
     </Badge>
   );
 }
