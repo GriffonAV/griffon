@@ -34,7 +34,7 @@ interface CleanerCandidateListProps {
             file_types?: string[];
         };
     };
-    store?: Record<string, any>;
+    store?: Record<string, unknown>;
     onAction?: GriffonActionHandler;
 }
 
@@ -168,18 +168,18 @@ export default function CleanerCandidateList({
                                                  store = {},
                                                  onAction,
                                              }: CleanerCandidateListProps) {
-    const context: { store: any; event?: any } = { store };
+    const context = { store };
 
-    const data: CleanerCandidatesData = element.from
-        ? resolveFromPath(element.from, context)
+    const data: CleanerCandidatesData | undefined = element.from
+        ? (resolveFromPath(element.from, context) as CleanerCandidatesData | undefined)
         : { ok: false, items: [] };
 
-    const selectedData: FilesSelectedData = element.selectedFrom
-        ? resolveFromPath(element.selectedFrom, context)
+    const selectedData: FilesSelectedData | undefined = element.selectedFrom
+        ? (resolveFromPath(element.selectedFrom, context) as FilesSelectedData | undefined)
         : { paths: [] };
 
-    const optionsData: CleanerOptionsData = element.optionsFrom
-        ? resolveFromPath(element.optionsFrom, context)
+    const optionsData: CleanerOptionsData | undefined = element.optionsFrom
+        ? (resolveFromPath(element.optionsFrom, context) as CleanerOptionsData | undefined)
         : { dry_run: true, file_types: [] };
 
     const dryRun = optionsData?.dry_run ?? true;

@@ -10,7 +10,7 @@ interface CleanerDeleteResultProps {
         title?: string;
         from?: string;
     };
-    store?: Record<string, any>;
+    store?: Record<string, unknown>;
 }
 
 type DeleteFailedItem = {
@@ -42,10 +42,10 @@ export default function CleanerDeleteResult({
                                                 element,
                                                 store = {},
                                             }: CleanerDeleteResultProps) {
-    const context: { store: any; event?: any } = { store };
+    const context = { store };
 
     const result: DeleteResult | undefined = element.from
-        ? resolveFromPath(element.from, context)
+        ? (resolveFromPath(element.from, context) as DeleteResult | undefined)
         : undefined;
 
     if (!result) {

@@ -1,17 +1,12 @@
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { open } from "@tauri-apps/plugin-dialog";
+import type { FileSelectButtonElement } from "@/manifest/types";
 
 interface GriffonFileSelectProps {
-  element: {
-    id: string;
-    name?: string;
-    accept_directory?: boolean;
-    action?: string;
-    [key: string]: any;
-  };
-  store?: Record<string, any>;
-  onAction?: (action: string, event?: any) => void;
+  element: FileSelectButtonElement & { className?: string };
+  store?: Record<string, unknown>;
+  onAction?: (action: string, event?: unknown) => unknown;
 }
 
 export default function GriffonFileSelect({

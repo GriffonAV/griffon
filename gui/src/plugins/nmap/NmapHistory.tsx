@@ -6,7 +6,7 @@ import { resolveFromPath } from "@/lib/utils";
 type Port = { port: string; protocol: string; state: string; service: string; product: string; version: string; extra_info: string };
 type Host = { address: string; hostname: string; state: string; ports: Port[] };
 type Scan = { id: string; created_at_ms: number; target: string; profile: string; executor: string; command: string; duration_ms: number; message?: string; diagnostics?: string; hosts: Host[] };
-type Props = { element: { id: string; from?: string }; store: Record<string, unknown>; onAction?: (action: string, event?: { value?: unknown }) => void };
+type Props = { element: { id: string; from?: string }; store: Record<string, unknown>; onAction?: (action: string, event?: { value?: unknown }) => unknown };
 
 function portDetails(port: Port) {
   return [port.product, port.version, port.extra_info].filter(Boolean).join(" · ") || "No version detected";

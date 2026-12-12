@@ -14,8 +14,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 
 type Props = {
   element: TableElement;
-  store: Record<string, any>;
-  onAction?: (action: string, event?: any) => void;
+  store: Record<string, unknown>;
+  onAction?: (action: string, event?: unknown) => unknown;
 };
 
 /** Values of the `transmit` columns, sent with the row's select action. */

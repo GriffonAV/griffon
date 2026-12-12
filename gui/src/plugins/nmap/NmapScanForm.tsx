@@ -9,7 +9,7 @@ import { resolveFromPath } from "@/lib/utils";
 
 type Request = Record<string, string | boolean>;
 type ContainerInfo = { name: string; image: string; status: string };
-type Props = { element: { id: string; from?: string }; store: Record<string, unknown>; onAction?: (action: string, event?: { value?: string; checked?: boolean }) => Promise<void> | void };
+type Props = { element: { id: string; from?: string }; store: Record<string, unknown>; onAction?: (action: string, event?: { value?: string; checked?: boolean }) => unknown };
 
 const profiles = [
   ["quick", "Quick scan", "Common ports"], ["service", "Service discovery", "Identify versions"],

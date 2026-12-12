@@ -1,17 +1,10 @@
 import { textAlignClass, textVariantClass, toneTextClass } from "@/manifest/elements/styles";
-import type { TextAlign, TextVariant, Tone } from "@/manifest/types";
+import type { TextElement } from "@/manifest/types";
 import { resolveTemplate } from "@/lib/utils";
 
 interface GriffonTextProps {
-  element: {
-    id: string;
-    name?: string;
-    variant?: TextVariant;
-    tone?: Tone;
-    align?: TextAlign;
-    [key: string]: any;
-  };
-  store?: Record<string, any>;
+  element: TextElement;
+  store?: Record<string, unknown>;
 }
 
 

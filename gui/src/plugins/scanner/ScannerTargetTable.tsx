@@ -13,13 +13,13 @@ import { Button } from "@/components/ui/button";
 
 type Props = {
   element: ScannerTargetTableElement;
-  store: Record<string, any>;
-  onAction?: (action: string, event?: any) => void;
+  store: Record<string, unknown>;
+  onAction?: (action: string, event?: unknown) => void;
 };
 
 
 export default function ScannerTargetTable({ element, store = {}, onAction }: Props) {
-  const rows: string[] = resolveFromPath(element.targets, {store}) ?? [];
+  const rows = (resolveFromPath(element.targets, { store }) as string[] | undefined) ?? [];
 
   return (
     <div id={element.id} className="w-full overflow-x-auto rounded-md border">

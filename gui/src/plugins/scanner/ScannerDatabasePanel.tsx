@@ -8,8 +8,8 @@ import { formatDate } from "@/lib/formatDateTime";
 
 type Props = {
   element: ScannerDatabasePanelElement;
-  store?: Record<string, any>;
-  onAction?: (action: string, event?: any) => unknown;
+  store?: Record<string, unknown>;
+  onAction?: (action: string, event?: unknown) => unknown;
 };
 
 /** Shape returned by the scanner's `db_state` method. */

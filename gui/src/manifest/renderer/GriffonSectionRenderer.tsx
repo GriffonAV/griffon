@@ -1,12 +1,13 @@
 import GriffonElementRenderer from "@/manifest/renderer/GriffonElementRenderer";
+import type { GriffonElement } from "@/manifest/types";
 
 interface GriffonSectionRendererProps {
   section: {
     id: string;
-    contents: any[];
+    contents: GriffonElement[];
   };
-  store?: Record<string, any>;
-  onAction?: (action: string, event?: any) => void;
+  store?: Record<string, unknown>;
+  onAction?: (action: string, event?: unknown) => unknown;
 }
 
 export default function GriffonSectionRenderer({
