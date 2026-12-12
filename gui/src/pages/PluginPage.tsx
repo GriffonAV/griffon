@@ -7,21 +7,19 @@ import { useGriffonStore } from "@/manifest/engine/useGriffonStore";
 import { PageLayout } from "@/components/layout/PageLayout";
 import { Button } from "@/components/ui/button";
 import ManifestIssues from "@/manifest/renderer/ManifestIssues";
-import { expandCallShorthands, validateManifest } from "@/manifest/engine/griffonManifest";
+import { prepareManifest } from "@/manifest/engine/griffonManifestV2";
 import { GriffonRuntimeContext } from "@/manifest/renderer/griffonRuntime";
 
 export default function PluginPage() {
   const { name } = useParams();
   const { plugins, currentPlugin, loadPlugin, isPluginLoading } = usePlugins();
   const rawManifest = currentPlugin?.manifest ?? null;
-  const expandedManifest = useMemo(
-    () => (rawManifest ? expandCallShorthands(rawManifest) : null),
+  const prepared = useMemo(
+    () => (rawManifest ? prepareManifest(rawManifest) : null),
     [rawManifest]
   );
-  const manifestIssues = useMemo(
-    () => (rawManifest ? validateManifest(rawManifest) : []),
-    [rawManifest]
-  );
+  const expandedManifest = prepared?.manifest ?? null;
+  const manifestIssues = prepared?.issues ?? [];
   const { store, handleAction, setBoundValue } = useGriffonStore(expandedManifest);
   const runtime = { store, onAction: handleAction, setBoundValue };
   const requestedPlugin = plugins.find((plugin) => plugin.file_name === name);

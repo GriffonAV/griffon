@@ -3,8 +3,10 @@ import type { PluginManifest, InteractionStep } from "@/bindings/PluginContext";
 import { usePlugins } from "@/bindings/PluginContext";
 import { resolveFromPath, resolveTemplate } from "@/lib/utils";
 import {
+    buildCallObject,
     callOutcomeWrites,
     errorMessage,
+    hasCallObject,
     pluginFailureMessage,
     removeMatching,
     replayWrites,
@@ -13,6 +15,7 @@ import {
     toggleInArray,
     type StoreWrite,
 } from "@/manifest/engine/griffonSteps";
+import { OPEN_ACTION } from "@/manifest/engine/griffonManifest";
 
 export type GriffonStore = Record<string, unknown>;
 
@@ -97,9 +100,11 @@ async function CallPlgFnStep(
 
     let returnValue: string;
     try {
-        const resolvedValue = step.from
-            ? resolveFromPath(step.from, { store: ctx.state, event })
-            : step.args;
+        const resolvedValue = hasCallObject(step)
+            ? buildCallObject(step, (path) => resolveFromPath(path, { store: ctx.state, event }))
+            : step.from
+                ? resolveFromPath(step.from, { store: ctx.state, event })
+                : step.args;
 
         const args = buildPluginArgs(resolvedValue);
 
@@ -265,6 +270,8 @@ export function useGriffonStore(manifest: PluginManifest | null) {
         setStore(fresh);
     }, [manifest]);
 
+    const openedManifest = useRef<PluginManifest | null>(null);
+
     async function handleAction(action: string, event?: unknown) {
         if (!manifest?.interactions?.length) return;
 
@@ -293,6 +300,14 @@ export function useGriffonStore(manifest: PluginManifest | null) {
             return next;
         });
     }
+
+    useEffect(() => {
+        if (!manifest || openedManifest.current === manifest) return;
+        openedManifest.current = manifest;
+        if (manifest.interactions?.some((interaction) => interaction.on === OPEN_ACTION)) {
+            void handleAction(OPEN_ACTION);
+        }
+    });
 
     function setBoundValue(path: string, value: unknown) {
         const keys = storePathKeys(path);

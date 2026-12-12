@@ -31,6 +31,8 @@ export interface InteractionStep {
     returnType?: string;
     errorKey?: string;
     field?: string;
+    fields?: Record<string, string>;
+    with?: Record<string, unknown>;
     [key: string]: unknown;
 }
 
@@ -54,6 +56,7 @@ export interface PluginManifest {
         sections: Array<{
             id: string;
             tab: string;
+            title?: string;
             contents: Array<{
                 type: string;
                 id: string;
@@ -63,6 +66,7 @@ export interface PluginManifest {
     };
     store: Record<string, unknown>;
     interactions: Interaction[];
+    tabs?: unknown[];
 }
 
 interface PluginContextType {

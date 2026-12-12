@@ -9,13 +9,18 @@ import {
 import type { TableColumn, TableElement, TableRowData } from "@/manifest/types";
 import { resolveFromPath, resolveTemplate } from "@/lib/utils";
 import { formatValue } from "@/manifest/engine/griffonTemplate";
-import { isSelectableTable } from "@/manifest/engine/griffonTable";
+import { isSelectableTable, tableColumns, tableRows } from "@/manifest/engine/griffonTable";
+import { removeAt } from "@/manifest/engine/griffonSteps";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Button } from "@/components/ui/button";
+import { X } from "lucide-react";
 
 type Props = {
   element: TableElement;
   store: Record<string, unknown>;
   onAction?: (action: string, event?: unknown) => unknown;
+  boundValue?: unknown;
+  onBoundChange?: (value: unknown) => void;
 };
 
 /** Values of the `transmit` columns, sent with the row's select action. */
@@ -24,11 +29,16 @@ function getTransmitValues(columns: TableColumn[], row: TableRowData): unknown[]
 }
 
 
-export default function GriffonTable({ element, store = {}, onAction }: Props) {
-  const store_data = element.from ? resolveFromPath(element.from, { store }) : null;
-  const rows: TableRowData[] = Array.isArray(store_data) ? store_data : (element.rows ?? []);
-  const columns = element.columns ?? [];
+export default function GriffonTable({ element, store = {}, onAction, boundValue, onBoundChange }: Props) {
+  const source = element.from
+    ? resolveFromPath(element.from, { store })
+    : onBoundChange
+      ? boundValue
+      : element.rows;
+  const rows = tableRows(source) as TableRowData[];
+  const columns = tableColumns(element.columns, source, element.label) as TableColumn[];
   const visibleColumns = columns.filter((column) => !column.hide);
+  const removable = element.removable === true && onBoundChange !== undefined && Array.isArray(boundValue);
 
   const selectedValue = element.selected
     ? resolveFromPath(element.selected, { store })
@@ -47,6 +57,7 @@ export default function GriffonTable({ element, store = {}, onAction }: Props) {
             {visibleColumns.map((column) => (
               <TableHead key={column.key}>{column.label}</TableHead>
             ))}
+            {removable && <TableHead key="remove" className="w-12" />}
           </TableRow>
         </TableHeader>
 
@@ -54,7 +65,7 @@ export default function GriffonTable({ element, store = {}, onAction }: Props) {
           {rows.length === 0 && emptyText && (
             <TableRow>
               <TableCell
-                colSpan={visibleColumns.length + (selectable ? 1 : 0)}
+                colSpan={visibleColumns.length + (selectable ? 1 : 0) + (removable ? 1 : 0)}
                 className="text-center text-muted-foreground"
               >
                 {emptyText}
@@ -90,6 +101,20 @@ export default function GriffonTable({ element, store = {}, onAction }: Props) {
                 {visibleColumns.map((column) => (
                   <TableCell key={column.key}>{formatValue(row[column.key], column.format)}</TableCell>
                 ))}
+                {removable && (
+                  <TableCell className="w-12">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Remove"
+                      disabled={element.disabled}
+                      onClick={() => onBoundChange?.(removeAt(boundValue, rowIndex))}
+                    >
+                      <X />
+                    </Button>
+                  </TableCell>
+                )}
               </TableRow>
             );
           })}
