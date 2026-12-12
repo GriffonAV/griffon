@@ -280,7 +280,7 @@ Commands below run from the repository root unless noted. Inspect the current
 | Shared protocol / SDK | `cargo test --locked -p ipc_protocol -p plugin_sdk` |
 | Daemon | `cargo test --locked -p griffon-daemon` |
 | Plugin loading contract | `cargo test --locked -p plugin_host --test plugin_contract`; inspect the suite's library build/setup requirements |
-| GUI | In `gui/`, install locked dependencies with `npm ci` if needed; run `npm run lint` and `npm run build` |
+| GUI | In `gui/`, install locked dependencies with `npm ci` if needed; run `npm run lint`, `npm test` and `npm run build`; `npm test` runs every `src/**/*.test.ts` with Node's built-in test runner |
 | Full Rust suite | `cargo test --workspace --locked`; requires system dependencies and scanner fixtures; CI uses nextest and a separate contract job |
 | Packaging / permissions | Inspect the [packaging test environment](packaging/test/Vagrantfile) and use `just pkg-test-vm` in a disposable environment |
 
