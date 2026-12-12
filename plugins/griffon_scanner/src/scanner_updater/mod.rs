@@ -69,6 +69,12 @@ impl ScannerUpdater {
     /// Downloads the remote release unless it is already installed.
     pub fn update(&self) -> Result<UpdateOutcome, String> {
         let base_url = RULES_MANIFEST_URL;
+        #[cfg(feature = "e2e-fixtures")]
+        let base_url = if std::env::var_os("GRIFFON_E2E_FIXTURES").is_some() {
+            "http://127.0.0.1:18765"
+        } else {
+            base_url
+        };
 
         let manifest_url = format!("{}/manifest.toml", base_url);
         let manifest_content = reqwest::blocking::get(manifest_url)
