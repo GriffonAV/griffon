@@ -40,16 +40,12 @@ body:
         4. See error
     validations:
       required: true
-  - type: dropdown
+  - type: input
     id: version
     attributes:
       label: Version
-      description: What version of our software are you running?
-      options:
-        - 0.3.1 (Latest)
-        - 0.3.0
-        - 0.2 (Pre-release)
-      default: 0
+      description: What version of Griffon are you running? See Settings → About in the app, or your package manager.
+      placeholder: e.g. 0.3.4, or a commit hash when building from source
     validations:
       required: true
   - type: input
