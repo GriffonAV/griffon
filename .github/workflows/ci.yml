@@ -339,6 +339,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Unit tests
+        run: npm test
+
       # tsc -b && vite build
       - name: Type-check and build
         run: npm run build

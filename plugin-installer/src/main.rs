@@ -124,6 +124,43 @@ fn install_plugin_archive(archive_path: &Path) -> Result<InstalledPlugin, String
     let temporary_directory = tempfile::tempdir()
         .map_err(|error| format!("Unable to create temporary directory: {error}"))?;
 
+    let (extracted_toml, extracted_so) =
+        extract_plugin_pair(&mut archive, temporary_directory.path())?;
+
+    let plugin_directory = Path::new(PLUGIN_DIRECTORY);
+
+    fs::create_dir_all(plugin_directory).map_err(|error| {
+        format!(
+            "Unable to create plugin directory {}: {error}",
+            plugin_directory.display()
+        )
+    })?;
+
+    let toml_destination =
+        plugin_directory.join(extracted_toml.file_name().ok_or("Invalid TOML file name")?);
+
+    let so_destination = plugin_directory.join(
+        extracted_so
+            .file_name()
+            .ok_or("Invalid shared library file name")?,
+    );
+
+    atomic_install(&extracted_toml, &toml_destination)?;
+    atomic_install(&extracted_so, &so_destination)?;
+
+    Ok(InstalledPlugin {
+        toml_path: toml_destination.to_string_lossy().into_owned(),
+
+        so_path: so_destination.to_string_lossy().into_owned(),
+
+        plugin_dir: plugin_directory.to_string_lossy().into_owned(),
+    })
+}
+
+fn extract_plugin_pair(
+    archive: &mut zip::ZipArchive<fs::File>,
+    destination_directory: &Path,
+) -> Result<(PathBuf, PathBuf), String> {
     let mut extracted_toml: Option<PathBuf> = None;
     let mut extracted_so: Option<PathBuf> = None;
 
@@ -170,7 +207,7 @@ fn install_plugin_archive(archive_path: &Path) -> Result<InstalledPlugin, String
             .file_name()
             .ok_or_else(|| format!("Invalid file name in archive: {}", enclosed_path.display()))?;
 
-        let extracted_path = temporary_directory.path().join(file_name);
+        let extracted_path = destination_directory.join(file_name);
 
         let mut extracted_file = fs::File::create(&extracted_path).map_err(|error| {
             format!(
@@ -195,34 +232,33 @@ fn install_plugin_archive(archive_path: &Path) -> Result<InstalledPlugin, String
     let extracted_so =
         extracted_so.ok_or_else(|| "Archive does not contain a shared library".to_string())?;
 
-    let plugin_directory = Path::new(PLUGIN_DIRECTORY);
+    ensure_matching_plugin_names(&extracted_toml, &extracted_so)?;
 
-    fs::create_dir_all(plugin_directory).map_err(|error| {
-        format!(
-            "Unable to create plugin directory {}: {error}",
-            plugin_directory.display()
-        )
-    })?;
+    Ok((extracted_toml, extracted_so))
+}
 
-    let toml_destination =
-        plugin_directory.join(extracted_toml.file_name().ok_or("Invalid TOML file name")?);
+fn ensure_matching_plugin_names(manifest: &Path, library: &Path) -> Result<(), String> {
+    let manifest_stem = manifest.file_stem().and_then(|stem| stem.to_str());
+    let library_stem = library.file_stem().and_then(|stem| stem.to_str());
 
-    let so_destination = plugin_directory.join(
-        extracted_so
-            .file_name()
-            .ok_or("Invalid shared library file name")?,
-    );
+    match (manifest_stem, library_stem) {
+        (Some(manifest_stem), Some(library_stem)) if manifest_stem == library_stem => Ok(()),
+        (_, Some(library_stem)) => Err(format!(
+            "The manifest and the library must have the same name: found {} and {}. Rename the manifest to {library_stem}.toml",
+            file_name_for_display(manifest),
+            file_name_for_display(library),
+        )),
+        _ => Err(format!(
+            "Invalid shared library file name: {}",
+            file_name_for_display(library)
+        )),
+    }
+}
 
-    atomic_install(&extracted_toml, &toml_destination)?;
-    atomic_install(&extracted_so, &so_destination)?;
-
-    Ok(InstalledPlugin {
-        toml_path: toml_destination.to_string_lossy().into_owned(),
-
-        so_path: so_destination.to_string_lossy().into_owned(),
-
-        plugin_dir: plugin_directory.to_string_lossy().into_owned(),
-    })
+fn file_name_for_display(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string())
 }
 
 fn ensure_extension(path: &Path, expected: &str) -> Result<(), String> {
@@ -444,4 +480,65 @@ fn remove_file_inside_plugin_directory(
 
     fs::remove_file(&canonical_path)
         .map_err(|error| format!("Unable to delete {}: {error}", canonical_path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use zip::write::{SimpleFileOptions, ZipWriter};
+
+    fn write_archive(directory: &Path, entries: &[&str]) -> zip::ZipArchive<fs::File> {
+        let archive_path = directory.join("plugin.zip");
+        let mut writer = ZipWriter::new(fs::File::create(&archive_path).unwrap());
+        for entry in entries {
+            writer
+                .start_file(*entry, SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(b"content").unwrap();
+        }
+        writer.finish().unwrap();
+        zip::ZipArchive::new(fs::File::open(&archive_path).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn matching_pair_is_extracted() {
+        let fixture = tempfile::tempdir().unwrap();
+        let output = tempfile::tempdir().unwrap();
+        let mut archive = write_archive(
+            fixture.path(),
+            &["libmy_plugin.so", "libmy_plugin.toml", "README.md"],
+        );
+
+        let (manifest, library) = extract_plugin_pair(&mut archive, output.path()).unwrap();
+
+        assert_eq!(manifest, output.path().join("libmy_plugin.toml"));
+        assert_eq!(library, output.path().join("libmy_plugin.so"));
+    }
+
+    #[test]
+    fn mismatched_names_are_rejected() {
+        let fixture = tempfile::tempdir().unwrap();
+        let output = tempfile::tempdir().unwrap();
+        let mut archive = write_archive(fixture.path(), &["libmy_plugin.so", "my_plugin.toml"]);
+
+        let error = extract_plugin_pair(&mut archive, output.path()).unwrap_err();
+
+        assert!(error.contains("my_plugin.toml"), "{error}");
+        assert!(
+            error.contains("Rename the manifest to libmy_plugin.toml"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn missing_library_is_rejected() {
+        let fixture = tempfile::tempdir().unwrap();
+        let output = tempfile::tempdir().unwrap();
+        let mut archive = write_archive(fixture.path(), &["libmy_plugin.toml"]);
+
+        let error = extract_plugin_pair(&mut archive, output.path()).unwrap_err();
+
+        assert_eq!(error, "Archive does not contain a shared library");
+    }
 }

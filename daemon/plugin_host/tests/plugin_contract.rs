@@ -27,7 +27,7 @@ const PLUGINS: &[(&str, &str)] = &[
     ),
     (
         "plugin_template",
-        "plugins/plugin_template/plugin_template.toml",
+        "plugins/plugin_template/libplugin_template.toml",
     ),
 ];
 
@@ -84,9 +84,9 @@ fn load_manifest(manifest: &str) -> toml::Table {
     toml::from_str(&content).unwrap_or_else(|e| panic!("invalid manifest {manifest}: {e}"))
 }
 
-/// Every `fn = "..."` referenced by the manifest's interactions.
+/// Every plugin function referenced by `fn` interaction steps and `call` UI elements.
 fn manifest_functions(manifest: &toml::Table) -> BTreeSet<String> {
-    manifest
+    let mut functions: BTreeSet<String> = manifest
         .get("interactions")
         .and_then(|i| i.as_array())
         .into_iter()
@@ -94,7 +94,79 @@ fn manifest_functions(manifest: &toml::Table) -> BTreeSet<String> {
         .filter_map(|interaction| interaction.get("steps")?.as_array())
         .flatten()
         .filter_map(|step| step.get("fn")?.as_str().map(String::from))
-        .collect()
+        .collect();
+
+    let sections = manifest
+        .get("ui")
+        .and_then(|ui| ui.get("sections"))
+        .and_then(|sections| sections.as_array())
+        .into_iter()
+        .flatten();
+    for section in sections {
+        let contents = section.get("contents").and_then(|c| c.as_array());
+        for element in contents.into_iter().flatten() {
+            collect_element_calls(element, &mut functions);
+        }
+    }
+
+    functions
+}
+
+fn collect_element_calls(element: &toml::Value, functions: &mut BTreeSet<String>) {
+    if let Some(call) = element.get("call").and_then(|c| c.as_str()) {
+        functions.insert(call.to_string());
+    }
+
+    let children = element.get("children").and_then(|c| c.as_array());
+    let tab_children = element
+        .get("tabs")
+        .and_then(|t| t.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|tab| tab.get("children")?.as_array())
+        .flatten();
+    for child in children.into_iter().flatten().chain(tab_children) {
+        collect_element_calls(child, functions);
+    }
+}
+
+#[test]
+fn manifest_functions_include_element_calls() {
+    let manifest: toml::Table = toml::from_str(
+        r#"
+        [[ui.sections]]
+        id = "main"
+        tab = "main"
+
+        [[ui.sections.contents]]
+        type = "button"
+        id = "top"
+        call = "top_level"
+
+        [[ui.sections.contents]]
+        type = "row"
+        id = "row"
+        children = [{ type = "button", id = "nested", call = "in_row" }]
+
+        [[ui.sections.contents]]
+        type = "tabs"
+        id = "tabs"
+        tabs = [{ label = "A", value = "a", children = [{ type = "button", id = "tabbed", call = "in_tab" }] }]
+
+        [[interactions]]
+        id = "step"
+        on = "go"
+        [[interactions.steps]]
+        type = "execute_function"
+        fn = "from_step"
+        "#,
+    )
+    .unwrap();
+
+    assert_eq!(
+        manifest_functions(&manifest),
+        BTreeSet::from(["from_step", "in_row", "in_tab", "top_level"].map(String::from))
+    );
 }
 
 fn check_contract(package: &str, manifest_path: &str) {
@@ -119,6 +191,16 @@ fn check_contract(package: &str, manifest_path: &str) {
     let uuid = uuid::Uuid::parse_str(&info.uuid)
         .unwrap_or_else(|e| panic!("{package}: invalid UUID {:?}: {e}", info.uuid));
     assert!(!uuid.is_nil(), "{package}: UUID is nil");
+
+    let manifest_name = Path::new(manifest_path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    assert_eq!(
+        manifest_name,
+        format!("lib{package}.toml"),
+        "{package}: the manifest must be named after the library so the GUI can find it"
+    );
 
     let manifest = load_manifest(manifest_path);
     let header = manifest["plugin"]

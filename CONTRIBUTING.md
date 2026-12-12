@@ -138,6 +138,7 @@ The first two commands match the [Rust CI workflow](.github/workflows/ci.yml). F
 cd gui
 npm run build
 npm run lint
+npm test
 ```
 
 Exercise the affected feature manually when automation cannot cover it, and include the steps and results in your pull request. If a check cannot run because of your environment or an existing issue, say so explicitly.

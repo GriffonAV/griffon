@@ -75,14 +75,28 @@
 
 #### **Folders**
 
-- Group by feature/component:
-  ```
-  src/
-    components/
-      Button/
-        Button.jsx
-        Button.module.css
-  ```
+Group files by feature, and keep tests next to the code they test:
+
+```
+src/
+  manifest/          the plugin UI engine: everything that turns a TOML manifest into a page
+    elements/        generic elements any plugin can use (GriffonText, GriffonTable, ...)
+    renderer/        element and section renderers, runtime context, manifest issues
+    engine/          store hook, interaction steps, templates, conditions, validation
+    types.ts         manifest and generic element types
+  plugins/           UI used only by first-party plugins
+    cleaner/  nmap/  scanner/
+    types.ts         their element types
+  components/        application UI
+    daemon/  layout/  settings/
+    ui/              shadcn/ui primitives, kept flat
+  pages/  bindings/  providers/  services/  hooks/
+  lib/               small app-wide helpers only
+```
+
+- A plugin-specific component goes in `plugins/<plugin>/`, never in `manifest/elements/`.
+- Files imported by the Node unit tests (`npm test`) use relative imports; Node does not
+  resolve the `@/` alias.
 
 #### **Constants & Enums**
 
