@@ -4305,7 +4305,6 @@ name = "plugin_template"
 version = "0.1.0"
 dependencies = [
  "abi_stable",
- "lazy_static",
  "plugin_sdk",
  "serde",
 ]

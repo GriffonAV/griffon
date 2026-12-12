@@ -1,16 +1,29 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Link, useParams } from "react-router-dom";
 import { usePlugins } from "@/bindings/PluginContext";
-import GriffonSectionRenderer from "@/renderer/GriffonSectionRenderer";
-import type { GriffonSection } from "@/components/types";
-import { useGriffonStore } from "@/hooks/useGriffonStore";
+import GriffonSectionRenderer from "@/manifest/renderer/GriffonSectionRenderer";
+import type { GriffonSection } from "@/manifest/types";
+import { useGriffonStore } from "@/manifest/engine/useGriffonStore";
 import { PageLayout } from "@/components/layout/PageLayout";
 import { Button } from "@/components/ui/button";
+import ManifestIssues from "@/manifest/renderer/ManifestIssues";
+import { expandCallShorthands, validateManifest } from "@/manifest/engine/griffonManifest";
+import { GriffonRuntimeContext } from "@/manifest/renderer/griffonRuntime";
 
 export default function PluginPage() {
   const { name } = useParams();
   const { plugins, currentPlugin, loadPlugin, isPluginLoading } = usePlugins();
-  const { store, handleAction } = useGriffonStore(currentPlugin?.manifest || null);
+  const rawManifest = currentPlugin?.manifest ?? null;
+  const expandedManifest = useMemo(
+    () => (rawManifest ? expandCallShorthands(rawManifest) : null),
+    [rawManifest]
+  );
+  const manifestIssues = useMemo(
+    () => (rawManifest ? validateManifest(rawManifest) : []),
+    [rawManifest]
+  );
+  const { store, handleAction, setBoundValue } = useGriffonStore(expandedManifest);
+  const runtime = { store, onAction: handleAction, setBoundValue };
   const requestedPlugin = plugins.find((plugin) => plugin.file_name === name);
   const lastLoadAttempt = useRef<string | null>(null);
 
@@ -50,9 +63,10 @@ export default function PluginPage() {
     return <div>Loading extension...</div>;
   }
 
-  const manifest = currentPlugin.manifest;
+  const manifest = expandedManifest;
 
   return (
+    <GriffonRuntimeContext.Provider value={runtime}>
     <PageLayout mode="tabs" title={currentPlugin.display_name} navigation tabs={manifest?.plugin.tabs}
     >
 
@@ -64,6 +78,11 @@ export default function PluginPage() {
 
         return (
           <div className="flex flex-col h-full w-full gap-4" key={tab}>
+            {manifestIssues.length > 0 && (
+              <div className="mx-5">
+                <ManifestIssues issues={manifestIssues} />
+              </div>
+            )}
             {tabSections.map((section, index) => (
               <div key={section.id} className="@3xl/page:mx-5">
                 <GriffonSectionRenderer
@@ -80,5 +99,6 @@ export default function PluginPage() {
         );
       })}
     </PageLayout>
+    </GriffonRuntimeContext.Provider>
   );
 }

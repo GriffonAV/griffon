@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Copy, Minus, Square, X, Github } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import DaemonConnection from "@/bindings/component/layout/DaemonConnection";
+import DaemonConnection from "@/components/daemon/DaemonConnection";
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { NotificationIndicator } from "./NotificationIndicator";
 

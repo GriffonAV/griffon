@@ -74,6 +74,10 @@ Today the renderer has cases specific to some plugins (`scanner_*`, `cleaner_*`,
 - **Simpler TOML now:** the manifest stays the way to describe a plugin UI for
   the moment, made easier to write with `bind` and `call` shorthands and with
   manifest errors shown in the GUI.
+- **Manifests served by the daemon:** the daemon reads each manifest when it loads
+  the plugin, checks it against what `init()` declares (UUID, functions), and sends
+  it to the GUI over IPC. The GUI then shows only plugins that really loaded, and a
+  mismatched manifest is reported instead of failing when a button is clicked.
 - **Later, UI defined in Rust through the SDK:** typed builders produce the same
   UI tree the renderer already understands, and UI events are sent to the
   plugin, which owns its state and returns the updated state. This replaces

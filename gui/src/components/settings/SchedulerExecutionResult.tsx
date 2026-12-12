@@ -7,12 +7,12 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import type { PluginManifest } from "@/bindings/PluginContext";
-import GriffonElementRenderer from "@/renderer/GriffonElementRenderer";
+import GriffonElementRenderer from "@/manifest/renderer/GriffonElementRenderer";
 import type { ScheduleDto } from "@/services/schedulerService";
 import {
   SCHEDULED_MESSAGE_LIMIT_BYTES,
   scheduledResultStatus,
-} from "@/lib/scheduledResult";
+} from "@/components/settings/scheduledResult";
 
 type ManifestElement = PluginManifest["ui"]["sections"][number]["contents"][number];
 

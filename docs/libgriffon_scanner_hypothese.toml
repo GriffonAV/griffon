@@ -1,0 +1,119 @@
+[[tabs]]
+name = "Scan"
+
+[[tabs.elements]]
+type = "checkboxes"
+field = "threats"
+label = "Threat types"
+default = ["all"]
+options = [
+  { value = "all", label = "All" },
+  { value = "ransomware", label = "Ransomware" },
+  { value = "trojans", label = "Trojan" },
+  { value = "cryptominers", label = "Cryptominer" },
+  { value = "rootkits", label = "Rootkit" },
+  { value = "apt", label = "APT" },
+]
+
+[[tabs.elements]]
+type = "checkbox"
+field = "archive"
+label = "Include archived files"
+
+[[tabs.elements]]
+type = "checkbox"
+field = "folder"
+label = "Recursive scan"
+
+[[tabs.elements]]
+type = "select"
+field = "threading"
+label = "Threads"
+default = "auto"
+options = [
+  { value = "auto", label = "Auto" },
+  { value = "max", label = "Max" },
+  { value = "custom", label = "Custom" },
+  { value = "off", label = "Off" },
+]
+
+[[tabs.elements]]
+type = "input"
+field = "threads"
+label = "Thread count"
+visible_if = "threading == custom"
+
+[[tabs.elements]]
+type = "paths"
+field = "paths"
+label = "Targets"
+files = true
+folders = true
+
+[[tabs.elements]]
+type = "button"
+name = "Run scan"
+call = "scan"
+disabled_if = "!paths"
+
+[[tabs.elements]]
+type = "button"
+name = "Default scan (Downloads)"
+call = "scan"
+with = { paths = ["##/download"], archive = true, folder = true, threats = [] }
+
+[[tabs.elements]]
+type = "text"
+visible_if = "scan"
+name = "{{scan.total_scanned | number}} scanned · {{scan.total_threats | number}} threats · {{scan.total_skipped | number}} skipped · {{scan.total_errors | number}} errors · {{scan.time_taken | number}} s"
+
+[[tabs.elements]]
+type = "table"
+visible_if = "scan"
+from = "scan.threats"
+key = "path"
+empty_text = "No threats found."
+columns = [
+  { key = "path", label = "Path" },
+  { key = "name", label = "Name" },
+  { key = "severity", label = "Severity" },
+]
+actions = [
+  { name = "Quarantine", call = "quarantine", send = "paths", confirmation = "Quarantine {{selection.count}} file(s)? They can be restored from the Quarantine tab." },
+  { name = "Delete", call = "delete", send = "paths", irreversible = true, confirmation = "Permanently delete {{selection.count}} file(s)? A threat found inside an archive deletes the whole archive file." },
+]
+
+[[tabs]]
+name = "Database"
+
+[[tabs.elements]]
+type = "details"
+load = "db_state"
+refresh_while = "state == loading"
+fields = [
+  { key = "state", label = "Status", format = "badge" },
+  { key = "rules_count", label = "Rules", format = "number" },
+  { key = "version", label = "Version" },
+  { key = "release_date", label = "Released", format = "datetime" },
+]
+actions = [
+  { name = "Update rules", call = "db_update" },
+]
+
+[[tabs]]
+name = "Quarantine"
+
+[[tabs.elements]]
+type = "table"
+load = "q_list"
+from = "quarantined_items"
+key = "quarantine_name"
+empty_text = "Quarantine is empty."
+columns = [
+  { key = "quarantined_at", label = "Quarantined at", format = "datetime" },
+  { key = "original_path", label = "Original path" },
+]
+actions = [
+  { name = "Restore", call = "q_restore", send = "file_name", confirmation = "Restore {{selection.count}} file(s) to their original location?" },
+  { name = "Delete", call = "q_delete", send = "file_name", irreversible = true, confirmation = "Permanently delete {{selection.count}} quarantined file(s)?" },
+]

@@ -147,7 +147,7 @@ Trace request identifiers, error propagation and notifications in both direction
 | Dynamic library loading | [plugin host](daemon/plugin_host/src/lib.rs) |
 | Wire formats | [IPC source](shared/ipc_protocol/src/lib.rs), [protocol guide](shared/ipc_protocol/ipc-protocol.md) |
 | ABI and handler routing | [plugin interface](shared/plugin_interface/src/lib.rs), [SDK router](shared/plugin_sdk/src/router.rs) |
-| Manifest-driven UI | [manifest parser](gui/src-tauri/src/manifests/mod.rs), [renderer](gui/src/renderer/GriffonElementRenderer.tsx), [template manifest](plugins/plugin_template/plugin_template.toml) |
+| Manifest-driven UI | [manifest parser](gui/src-tauri/src/manifests/mod.rs), [renderer](gui/src/manifest/renderer/GriffonElementRenderer.tsx), [template manifest](plugins/plugin_template/libplugin_template.toml) |
 | Privileged plugin installation | [installer](plugin-installer/src/main.rs), [Tauri integration](gui/src-tauri/src/plugin_installer.rs) |
 
 Plugins are loaded into runner processes. Process separation alone does not prove
@@ -166,7 +166,7 @@ restricted permissions, filesystem isolation or protection from malicious plugin
   targets, subprocess failures, result parsing and history. Use mocked executables
   or explicitly authorized local test targets.
 - [Plugin template](plugins/plugin_template/src/lib.rs): consult with its
-  [manifest](plugins/plugin_template/plugin_template.toml), the actual SDK and
+  [manifest](plugins/plugin_template/libplugin_template.toml), the actual SDK and
   exported function definitions when changing a plugin contract.
 
 ## Environment and existing evidence
@@ -280,7 +280,7 @@ Commands below run from the repository root unless noted. Inspect the current
 | Shared protocol / SDK | `cargo test --locked -p ipc_protocol -p plugin_sdk` |
 | Daemon | `cargo test --locked -p griffon-daemon` |
 | Plugin loading contract | `cargo test --locked -p plugin_host --test plugin_contract`; inspect the suite's library build/setup requirements |
-| GUI | In `gui/`, install locked dependencies with `npm ci` if needed; run `npm run lint` and `npm run build` |
+| GUI | In `gui/`, install locked dependencies with `npm ci` if needed; run `npm run lint`, `npm test` and `npm run build`; `npm test` runs every `src/**/*.test.ts` with Node's built-in test runner |
 | Full Rust suite | `cargo test --workspace --locked`; requires system dependencies and scanner fixtures; CI uses nextest and a separate contract job |
 | Packaging / permissions | Inspect the [packaging test environment](packaging/test/Vagrantfile) and use `just pkg-test-vm` in a disposable environment |
 

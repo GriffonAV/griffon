@@ -9,7 +9,7 @@ import {
     Sparkles,
 } from "lucide-react";
 
-import { NoPluginLayout } from "@/bindings/component/layout/NoPluginLayout";
+import { NoPluginLayout } from "@/components/layout/NoPluginLayout";
 import { usePlugins } from "@/bindings/PluginContext";
 import { PageLayout } from "@/components/layout/PageLayout";
 import { Button } from "@/components/ui/button";
