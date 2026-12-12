@@ -212,7 +212,7 @@ export function PluginProvider({ children }: { children: ReactNode }) {
                     manifest: existing?.manifest ?? null,
                     // Unknown until the daemon confirms it below.
                     status: existing?.status ?? "busy",
-                    notification_status: "idle",
+                    notification_status: existing?.notification_status ?? "idle",
                 };
             })
         );
