@@ -128,6 +128,15 @@ fn collect_element_calls(element: &toml::Value, functions: &mut BTreeSet<String>
     if let Some(call) = element.get("call").and_then(|c| c.as_str()) {
         functions.insert(call.to_string());
     }
+    if let Some(load) = element.get("load").and_then(|l| l.as_str()) {
+        functions.insert(load.to_string());
+    }
+    let actions = element.get("actions").and_then(|a| a.as_array());
+    for action in actions.into_iter().flatten() {
+        if let Some(call) = action.get("call").and_then(|c| c.as_str()) {
+            functions.insert(call.to_string());
+        }
+    }
 
     let children = element.get("children").and_then(|c| c.as_array());
     let tab_children = element
@@ -182,6 +191,12 @@ fn manifest_functions_include_element_calls() {
         [[tabs.elements]]
         type = "row"
         children = [{ type = "button", call = "v2_nested" }]
+
+        [[tabs.elements]]
+        type = "table"
+        load = "v2_load"
+        key = "path"
+        actions = [{ name = "Remove", call = "v2_action", send = "paths" }]
         "#,
     )
     .unwrap();
@@ -194,6 +209,8 @@ fn manifest_functions_include_element_calls() {
                 "in_row",
                 "in_tab",
                 "top_level",
+                "v2_action",
+                "v2_load",
                 "v2_nested",
                 "v2_top"
             ]

@@ -1,6 +1,8 @@
 import { storePathKeys } from "./griffonSteps.ts";
 import { VALUE_FORMATS, isValueFormat, parseCondition, templateExpressions } from "./griffonTemplate.ts";
 
+export const OPEN_ACTION = "plugin:open";
+
 const TEMPLATED_FIELDS = ["name", "description", "confirmation", "empty_text"];
 
 export const GENERIC_ELEMENT_TYPES = [
@@ -37,7 +39,15 @@ export const BUILTIN_PLUGIN_ELEMENT_TYPES = [
   "nmap_history",
 ] as const;
 
-export const BINDABLE_ELEMENT_TYPES = ["input", "select", "switch", "checkbox", "file_select"] as const;
+export const BINDABLE_ELEMENT_TYPES = [
+  "input",
+  "select",
+  "switch",
+  "checkbox",
+  "file_select",
+  "file_select_button",
+  "table",
+] as const;
 
 export const STEP_TYPES = [
   "set",
@@ -300,7 +310,7 @@ export function validateManifest(manifest: ManifestShape): ManifestIssue[] {
   const handledActions = new Set(
     interactions.map((interaction) => interaction.on).filter((on): on is string => typeof on === "string"),
   );
-  const triggeredActions = new Set<string>();
+  const triggeredActions = new Set<string>([OPEN_ACTION]);
   let usesOnlyGenericElements = true;
 
   (manifest.ui?.sections ?? []).forEach((section, index) => {

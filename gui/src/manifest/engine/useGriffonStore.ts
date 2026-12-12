@@ -15,6 +15,7 @@ import {
     toggleInArray,
     type StoreWrite,
 } from "@/manifest/engine/griffonSteps";
+import { OPEN_ACTION } from "@/manifest/engine/griffonManifest";
 
 export type GriffonStore = Record<string, unknown>;
 
@@ -269,6 +270,8 @@ export function useGriffonStore(manifest: PluginManifest | null) {
         setStore(fresh);
     }, [manifest]);
 
+    const openedManifest = useRef<PluginManifest | null>(null);
+
     async function handleAction(action: string, event?: unknown) {
         if (!manifest?.interactions?.length) return;
 
@@ -297,6 +300,14 @@ export function useGriffonStore(manifest: PluginManifest | null) {
             return next;
         });
     }
+
+    useEffect(() => {
+        if (!manifest || openedManifest.current === manifest) return;
+        openedManifest.current = manifest;
+        if (manifest.interactions?.some((interaction) => interaction.on === OPEN_ACTION)) {
+            void handleAction(OPEN_ACTION);
+        }
+    });
 
     function setBoundValue(path: string, value: unknown) {
         const keys = storePathKeys(path);

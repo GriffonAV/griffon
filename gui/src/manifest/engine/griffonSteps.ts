@@ -163,3 +163,23 @@ export function buildCallObject(
   }
   return out;
 }
+
+export function isCheckboxChecked(boundValue: unknown, value?: unknown): boolean {
+  if (value === undefined) return boundValue === true;
+  return Array.isArray(boundValue) && boundValue.includes(value);
+}
+
+export function checkboxBoundUpdate(boundValue: unknown, value: unknown, checked: boolean): unknown {
+  if (value === undefined) return checked;
+  return toggleInArray(Array.isArray(boundValue) ? boundValue : [], value, checked);
+}
+
+export function appendSelectedPaths(boundValue: unknown, paths: string[]): unknown {
+  if (!Array.isArray(boundValue)) return paths.length > 0 ? paths[paths.length - 1] : boundValue;
+  return paths.reduce<unknown[]>((current, path) => toggleInArray(current, path, true), boundValue);
+}
+
+export function removeAt(boundValue: unknown, index: number): unknown {
+  if (!Array.isArray(boundValue)) return boundValue;
+  return boundValue.filter((_, position) => position !== index);
+}

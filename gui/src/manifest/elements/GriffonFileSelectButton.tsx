@@ -2,16 +2,21 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { FileSelectButtonElement } from "@/manifest/types";
+import { appendSelectedPaths } from "@/manifest/engine/griffonSteps";
 
 interface GriffonFileSelectProps {
   element: FileSelectButtonElement & { className?: string };
   store?: Record<string, unknown>;
   onAction?: (action: string, event?: unknown) => unknown;
+  boundValue?: unknown;
+  onBoundChange?: (value: unknown) => void;
 }
 
 export default function GriffonFileSelect({
   element,
   onAction,
+  boundValue,
+  onBoundChange,
 }: GriffonFileSelectProps) {
 
   async function handleClick() {
@@ -34,8 +39,9 @@ export default function GriffonFileSelect({
 
     const paths = Array.isArray(selected) ? selected : [selected];
 
+    onBoundChange?.(appendSelectedPaths(boundValue, paths));
+
     paths.forEach((path) => {
-      console.log("path : ", path)
       if (element.action) {
         onAction?.(element.action, {
           value: path,
