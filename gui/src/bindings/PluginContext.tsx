@@ -23,10 +23,15 @@ export type Plugin = {
 export interface InteractionStep {
     type: string;
     key?: string;
-    value?: any;
+    value?: unknown;
     from?: string;
     amount?: number;
-    [key: string]: any;
+    fn?: string;
+    args?: string[];
+    returnType?: string;
+    errorKey?: string;
+    field?: string;
+    [key: string]: unknown;
 }
 
 export interface Interaction {
@@ -52,11 +57,11 @@ export interface PluginManifest {
             contents: Array<{
                 type: string;
                 id: string;
-                [key: string]: any;
+                [key: string]: unknown;
             }>;
         }>;
     };
-    store: Record<string, any>;
+    store: Record<string, unknown>;
     interactions: Interaction[];
 }
 
@@ -67,7 +72,7 @@ interface PluginContextType {
     refreshPlugins: () => Promise<void>;
     loadPlugin: (pluginName: string) => Promise<void>;
     deletePlugin: (pluginName: string) => Promise<void>;
-    callPluginFunction: (fnName: string, args: string[]) => Promise<any>;
+    callPluginFunction: (fnName: string, args: string[]) => Promise<string>;
     switchPluginStatus: (pluginUuid: string) => Promise<void>;
     switchPluginNotificationStatus: (pluginUuid: string) => Promise<void>;
 }
@@ -88,7 +93,7 @@ export function PluginProvider({ children }: { children: ReactNode }) {
         }
 
         await initializeRequestManager();
-        const { requestId, promise } = createPendingRequest();
+        const { requestId, promise } = createPendingRequest<string>();
 
         if (args.length === 0) {
             args = ["{}"];
@@ -107,7 +112,7 @@ export function PluginProvider({ children }: { children: ReactNode }) {
 
     async function switchPluginStatus(pluginUuid: string): Promise<void> {
         await initializeRequestManager();
-        const { requestId, promise } = createPendingRequest();
+        const { requestId, promise } = createPendingRequest<{ enable: boolean }>();
 
         setPlugins((prev) =>
             prev.map((plugin) =>

@@ -12,7 +12,7 @@ interface CleanerDryRunToggleProps {
         from?: string;
         action?: string;
     };
-    store?: Record<string, any>;
+    store?: Record<string, unknown>;
     onAction?: GriffonActionHandler;
 }
 
@@ -28,8 +28,8 @@ export default function CleanerDryRunToggle({
                                             }: CleanerDryRunToggleProps) {
     const context = { store };
 
-    const options: CleanerOptions = element.from
-        ? resolveFromPath(element.from, context)
+    const options: CleanerOptions | undefined = element.from
+        ? (resolveFromPath(element.from, context) as CleanerOptions | undefined)
         : { dry_run: true, file_types: [] };
 
     const dryRun = options?.dry_run ?? true;

@@ -1,20 +1,11 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import type { FileSelectElement } from "@/manifest/types";
 
 interface GriffonFileSelectProps {
-  element: {
-    id: string;
-    name?: string;
-    placeholder?: string;
-    accept?: string;
-    button_label?: string;
-    disabled?: boolean;
-    className?: string;
-    action?: string;
-    [key: string]: any;
-  };
-  onAction?: (action: string, event?: any) => void;
+  element: FileSelectElement & { className?: string };
+  onAction?: (action: string, event?: unknown) => unknown;
   boundValue?: unknown;
   onBoundChange?: (value: unknown) => void;
 }
@@ -69,7 +60,9 @@ export default function GriffonFileSelect({
           variant="outline"
           disabled={element.disabled}
           onClick={() => {
-            const input = document.getElementById(element.id) as HTMLInputElement | null;
+            const input = element.id
+              ? (document.getElementById(element.id) as HTMLInputElement | null)
+              : null;
             input?.click();
           }}
         >

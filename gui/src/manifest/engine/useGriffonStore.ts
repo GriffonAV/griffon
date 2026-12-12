@@ -14,7 +14,7 @@ import {
     type StoreWrite,
 } from "@/manifest/engine/griffonSteps";
 
-export type GriffonStore = Record<string, any>;
+export type GriffonStore = Record<string, unknown>;
 
 /**
  * Working state of one action: reads see the action's own writes, and the
@@ -28,7 +28,7 @@ type ActionContext = {
 function setByPath(
     ctx: ActionContext,
     path: string | null | undefined,
-    value: any,
+    value: unknown,
     allowNewKey = false
 ) {
     const keys = storePathKeys(path);
@@ -70,8 +70,8 @@ function buildPluginArgs(value: unknown): string[] {
 async function CallPlgFnStep(
     step: InteractionStep,
     ctx: ActionContext,
-    callPluginFunction: (fnName: string, args: string[]) => Promise<any>,
-    event?: any
+    callPluginFunction: (fnName: string, args: string[]) => Promise<string>,
+    event?: unknown
 ): Promise<void> {
     if (step.fn === undefined) {
         console.warn("fn param is required for execute_function step");
@@ -95,7 +95,7 @@ async function CallPlgFnStep(
 
     const errorKey = typeof step.errorKey === "string" ? step.errorKey : undefined;
 
-    let returnValue: any;
+    let returnValue: string;
     try {
         const resolvedValue = step.from
             ? resolveFromPath(step.from, { store: ctx.state, event })
@@ -112,7 +112,7 @@ async function CallPlgFnStep(
         return;
     }
 
-    let result: any = returnValue;
+    let result: unknown = returnValue;
     if (step.returnType === "json") {
         try {
             result = JSON.parse(returnValue);
@@ -134,8 +134,8 @@ async function CallPlgFnStep(
 async function executeStep(
     ctx: ActionContext,
     step: InteractionStep,
-    callPluginFunction: (fnName: string, args: string[]) => Promise<any>,
-    event?: any
+    callPluginFunction: (fnName: string, args: string[]) => Promise<string>,
+    event?: unknown
 ): Promise<void> {
 
     switch (step.type) {
@@ -160,7 +160,7 @@ async function executeStep(
             if (!step.key) return;
 
             const current = resolveFromPath(step.key, { store: ctx.state }) ?? [];
-            const value = resolveTemplate(step.value ?? "", { store: ctx.state, event });
+            const value = resolveTemplate(String(step.value ?? ""), { store: ctx.state, event });
 
             if (!Array.isArray(current)) {
                 console.warn(`Current value at "${step.key}" is not an array. Cannot append or remove.`);
@@ -241,7 +241,7 @@ async function executeStep(
         }
 
         default: {
-            console.warn(`Unknown step type: ${(step as any).type}`);
+            console.warn(`Unknown step type: ${step.type}`);
             return;
         }
     }
@@ -265,7 +265,7 @@ export function useGriffonStore(manifest: PluginManifest | null) {
         setStore(fresh);
     }, [manifest]);
 
-    async function handleAction(action: string, event?: any) {
+    async function handleAction(action: string, event?: unknown) {
         if (!manifest?.interactions?.length) return;
 
         const matching = manifest.interactions.filter(
@@ -310,7 +310,7 @@ export function useGriffonStore(manifest: PluginManifest | null) {
         });
     }
 
-    function setValue(key: string, value: any) {
+    function setValue(key: string, value: unknown) {
         setStore((prev) => {
             const next = { ...prev, [key]: value };
             storeRef.current = next;

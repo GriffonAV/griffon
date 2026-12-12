@@ -17,7 +17,7 @@ interface CleanerFileTypeSelectorProps {
         selectedFrom?: string;
         action?: string;
     };
-    store?: Record<string, any>;
+    store?: Record<string, unknown>;
     onAction?: GriffonActionHandler;
 }
 
@@ -64,17 +64,18 @@ export default function CleanerFileTypeSelector({
     const [search, setSearch] = useState("");
     const rootRef = useRef<HTMLDivElement | null>(null);
 
-    const context: { store: any; event?: any } = { store };
+    const context = { store };
 
-    const optionsData: FileTypeOptionsData = element.from
-        ? resolveFromPath(element.from, context)
+    const optionsData: FileTypeOptionsData | undefined = element.from
+        ? (resolveFromPath(element.from, context) as FileTypeOptionsData | undefined)
         : { items: [] };
 
-    const selectedData: SelectedFileTypesData = element.selectedFrom
-        ? resolveFromPath(element.selectedFrom, context)
+    const selectedData: SelectedFileTypesData | undefined = element.selectedFrom
+        ? (resolveFromPath(element.selectedFrom, context) as SelectedFileTypesData | undefined)
         : { file_types: [] };
 
-    const options = optionsData?.items ?? [];
+    const optionItems = optionsData?.items;
+    const options = useMemo(() => optionItems ?? [], [optionItems]);
     const selectedFileTypes = getSelectedFileTypes(selectedData);
 
     const filteredOptions = useMemo(() => {

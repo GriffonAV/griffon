@@ -11,8 +11,8 @@ export type DaemonPlugin = {
 };
 
 type PendingRequest = {
-    resolve: (value: any) => void;
-    reject: (reason?: any) => void;
+    resolve: (value: unknown) => void;
+    reject: (reason?: unknown) => void;
 };
 
 type SchedulerResponse = {
@@ -61,7 +61,7 @@ function generateRequestId(): number {
 
 function resolvePendingRequest(
     request_id: number,
-    value: any,
+    value: unknown,
     isError = false
 ) {
     const entry = pending.get(request_id);
@@ -162,7 +162,7 @@ export async function initializeRequestManager() {
     return initializationPromise;
 }
 
-export function createPendingRequest<T = any>() {
+export function createPendingRequest<T = unknown>() {
 
     const requestId: number = generateRequestId();
 
@@ -175,7 +175,7 @@ export function createPendingRequest<T = any>() {
         pending.set(requestId, {
             resolve: (value) => {
                 clearTimeout(timeout);
-                resolve(value);
+                resolve(value as T);
             },
 
             reject: (reason) => {

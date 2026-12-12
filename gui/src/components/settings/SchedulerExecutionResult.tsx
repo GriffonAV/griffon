@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/collapsible";
 import type { PluginManifest } from "@/bindings/PluginContext";
 import GriffonElementRenderer from "@/manifest/renderer/GriffonElementRenderer";
+import type { GriffonElement } from "@/manifest/types";
 import type { ScheduleDto } from "@/services/schedulerService";
 import {
   SCHEDULED_MESSAGE_LIMIT_BYTES,
@@ -171,7 +172,7 @@ function SchedulerResultBody({
         setPath(store, result.inputPath, parseScheduledPayload(schedule.definition.args));
       }
       setPath(store, result.outputKey, parseExecutionMessage(message, result.returnType));
-      return <GriffonElementRenderer element={result.element} store={store} />;
+      return <GriffonElementRenderer element={result.element as GriffonElement} store={store} />;
     }
   }
 

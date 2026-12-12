@@ -1,6 +1,7 @@
 import { useContext } from "react";
 import { resolveFromPath } from "@/lib/utils";
 import { evaluateCondition } from "@/manifest/engine/griffonTemplate";
+import type { GriffonElement } from "@/manifest/types";
 import { GriffonRuntimeContext } from "@/manifest/renderer/griffonRuntime";
 import GriffonText from "@/manifest/elements/GriffonText";
 import GriffonButton from "@/manifest/elements/GriffonButton";
@@ -35,9 +36,9 @@ import NmapHistory from "@/plugins/nmap/NmapHistory";
 
 
 interface GriffonElementRendererProps {
-  element: any;
-  store?: Record<string, any>;
-  onAction?: (action: string, event?: any) => any;
+  element: GriffonElement;
+  store?: Record<string, unknown>;
+  onAction?: (action: string, event?: unknown) => unknown;
 }
 
 export default function GriffonElementRenderer({
@@ -54,11 +55,10 @@ export default function GriffonElementRenderer({
   }
 
   if (typeof element.disabled_if === "string" && evaluateCondition(element.disabled_if, resolve)) {
-    element = { ...element, disabled: true };
+    element = { ...element, disabled: true } as GriffonElement;
   }
 
   const commonProps = {
-    element,
     store: resolvedStore,
     onAction: onAction ?? runtime?.onAction,
   };
@@ -74,88 +74,88 @@ export default function GriffonElementRenderer({
 
   switch (element.type) {
     case "text":
-      return <GriffonText {...commonProps} />;
+      return <GriffonText {...commonProps} element={element} />;
 
     case "button":
-      return <GriffonButton {...commonProps} />;
+      return <GriffonButton {...commonProps} element={element} />;
 
     case "group":
-      return <GriffonGroup {...commonProps} />;
+      return <GriffonGroup {...commonProps} element={element} />;
 
     case "card":
-      return <GriffonCard {...commonProps} />;
+      return <GriffonCard {...commonProps} element={element} />;
 
     case "column":
-      return <GriffonColumn {...commonProps} />;
+      return <GriffonColumn {...commonProps} element={element} />;
 
     case "row":
-      return <GriffonRow {...commonProps} />;
+      return <GriffonRow {...commonProps} element={element} />;
 
     case "divider":
-      return <GriffonDivider {...commonProps} />;
+      return <GriffonDivider {...commonProps} element={element} />;
 
     case "badge":
-      return <GriffonBadge {...commonProps} />;
+      return <GriffonBadge {...commonProps} element={element} />;
 
     case "checkbox":
-      return <GriffonCheckbox {...commonProps} {...bindProps} />;
+      return <GriffonCheckbox {...commonProps} element={element} {...bindProps} />;
 
     case "input":
-      return <GriffonInput {...commonProps} {...bindProps} />;
+      return <GriffonInput {...commonProps} element={element} {...bindProps} />;
 
     case "progress":
-      return <GriffonProgress {...commonProps} />;
+      return <GriffonProgress {...commonProps} element={element} />;
 
     case "select":
-      return <GriffonSelect {...commonProps} {...bindProps} />;
+      return <GriffonSelect {...commonProps} element={element} {...bindProps} />;
 
     case "switch":
-      return <GriffonSwitch {...commonProps} {...bindProps} />;
+      return <GriffonSwitch {...commonProps} element={element} {...bindProps} />;
 
     case "table":
-      return <GriffonTable {...commonProps} />;
+      return <GriffonTable {...commonProps} element={element} />;
 
     case "tabs":
-      return <GriffonTabs {...commonProps} />;
+      return <GriffonTabs {...commonProps} element={element} />;
 
     case "file_select":
-      return <GriffonFileSelect {...commonProps} {...bindProps} />;
+      return <GriffonFileSelect {...commonProps} element={element} {...bindProps} />;
 
     case "file_select_button":
-      return <GriffonFileSelectButton {...commonProps} />;
+      return <GriffonFileSelectButton {...commonProps} element={element} />;
 
     case "cleaner_candidate_list":
-      return <CleanerCandidateList {...commonProps} />;
+      return <CleanerCandidateList {...commonProps} element={element} />;
 
     case "cleaner_delete_result":
-      return <CleanerDeleteResult {...commonProps} />;
+      return <CleanerDeleteResult {...commonProps} element={element} />;
 
     case "cleaner_run_overview":
-      return <CleanerRunOverview {...commonProps} />;
+      return <CleanerRunOverview {...commonProps} element={element} />;
 
     case "cleaner_file_type_selector":
-      return <CleanerFileTypeSelector {...commonProps} />;
+      return <CleanerFileTypeSelector {...commonProps} element={element} />;
 
     case "cleaner_dry_run_toggle":
-      return <CleanerDryRunToggle {...commonProps} />;
+      return <CleanerDryRunToggle {...commonProps} element={element} />;
 
     case "scanner_table":
-      return <ScannerTable {...commonProps} />;
+      return <ScannerTable {...commonProps} element={element} />;
 
     case "scanner_target_table":
-      return <ScannerTargetTable {...commonProps} />;
+      return <ScannerTargetTable {...commonProps} element={element} />;
 
     case "scanner_database_panel":
-      return <ScannerDatabasePanel {...commonProps} />;
+      return <ScannerDatabasePanel {...commonProps} element={element} />;
 
     case "nmap_scan_results":
-      return <NmapScanResults {...commonProps} />;
+      return <NmapScanResults {...commonProps} element={element} />;
 
     case "nmap_scan_form":
-      return <NmapScanForm {...commonProps} />;
+      return <NmapScanForm {...commonProps} element={element} />;
 
     case "nmap_history":
-      return <NmapHistory {...commonProps} />;
+      return <NmapHistory {...commonProps} element={element} />;
 
     default:
       return null;

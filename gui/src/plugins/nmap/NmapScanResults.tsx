@@ -44,7 +44,7 @@ type NmapScanResult = {
 type Props = {
   element: NmapScanResultsElement;
   store: Record<string, unknown>;
-  onAction?: (action: string, event?: { value: unknown }) => void;
+  onAction?: (action: string, event?: { value: unknown }) => unknown;
 };
 
 function serviceDetails(port: NmapPort) {

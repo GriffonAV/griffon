@@ -52,6 +52,20 @@ export type CleanerDryRunToggleElement = {
   };
 };
 
+export type CleanerDeleteResultElement = {
+  type: "cleaner_delete_result";
+  id: string;
+  title?: string;
+  from?: string;
+};
+
+export type CleanerRunOverviewElement = {
+  type: "cleaner_run_overview";
+  id: string;
+  title?: string;
+  from?: string;
+};
+
 export type ScannerTableElement = {
   type: "scanner_table";
   id: string;
@@ -105,7 +119,11 @@ export type PluginElement =
   | CleanerCandidateListElement
   | CleanerFileTypeSelectorElement
   | CleanerDryRunToggleElement
+  | CleanerDeleteResultElement
+  | CleanerRunOverviewElement
   | ScannerTableElement
+  | ScannerTargetTableElement
+  | ScannerDatabasePanelElement
   | NmapScanResultsElement
   | NmapScanFormElement
   | NmapHistoryElement;

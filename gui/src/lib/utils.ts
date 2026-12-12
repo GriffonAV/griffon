@@ -6,20 +6,25 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export function resolveTemplate(value: string, context: { store: any; event?: any }) {
+export type ResolveContext = {
+  store: Record<string, unknown>;
+  event?: unknown;
+};
+
+export function resolveTemplate(value: string, context: ResolveContext) {
   return renderTemplate(value, (path) => resolveFromPath(path, context));
 }
 
 export function resolveFromPath(
   path: string | null | undefined,
-  context: { store: Record<string, any>; event?: any }
-): any {
+  context: ResolveContext
+): unknown {
   if (typeof path !== "string") return undefined;
 
   let trimmed = path.trim();
   if (!trimmed) return undefined;
 
-  let current: any;
+  let current: unknown;
 
   if (trimmed.startsWith("store.")) {
     current = context.store;
@@ -35,7 +40,8 @@ export function resolveFromPath(
 
   for (const part of parts) {
     if (!part) continue;
-    current = current?.[part];
+    if (current === null || current === undefined) return undefined;
+    current = (current as Record<string, unknown>)[part];
     if (current === undefined) return undefined;
   }
 

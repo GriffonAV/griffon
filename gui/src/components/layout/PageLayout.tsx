@@ -61,11 +61,7 @@ export const PageLayout: React.FC<PageProps> = ({
       if (ref) observer.observe(ref);
     });
 
-    return () => {
-      sectionRefs.current.forEach((ref) => {
-        if (ref) observer.unobserve(ref);
-      });
-    };
+    return () => observer.disconnect();
   }, [children, mode]);
 
   return (

@@ -37,7 +37,7 @@ interface CleanerRunOverviewProps {
         title?: string;
         from?: string;
     };
-    store?: Record<string, any>;
+    store?: Record<string, unknown>;
 }
 
 type CleanerRunResult = {
@@ -375,10 +375,10 @@ export default function CleanerRunOverview({
                                                element,
                                                store = {},
                                            }: CleanerRunOverviewProps) {
-    const context: { store: any; event?: any } = { store };
+    const context = { store };
 
     const result: CleanerRunResult | undefined = element.from
-        ? resolveFromPath(element.from, context)
+        ? (resolveFromPath(element.from, context) as CleanerRunResult | undefined)
         : undefined;
 
     if (!hasRunResult(result)) {

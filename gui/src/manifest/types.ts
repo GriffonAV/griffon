@@ -41,7 +41,7 @@ export type TextElement = BaseElement & {
 export type ButtonElement = BaseElement & {
   type: "button";
   name: string;
-  variant?: "primary" | "secondary" | "ghost" | "danger" | "success";
+  variant?: "primary" | "secondary" | "outline" | "ghost" | "danger" | "success";
   size?: "sm" | "md" | "lg";
   disabled?: boolean;
   full_width?: boolean;
@@ -131,6 +131,14 @@ export type FileSelectElement = BaseElement & {
   value?: string;
   button_label?: string;
   accept?: string;
+  disabled?: boolean;
+  action?: string;
+};
+
+export type FileSelectButtonElement = BaseElement & {
+  type: "file_select_button";
+  accept?: string;
+  accept_directory?: boolean;
   disabled?: boolean;
   action?: string;
 };
@@ -281,8 +289,8 @@ export type GriffonManifest = {
 
 export type GriffonActionHandler = (
   action: string,
-  element: GriffonElement
-) => void;
+  event?: unknown
+) => unknown;
 
 export type GriffonElement =
   | TextElement
@@ -290,6 +298,7 @@ export type GriffonElement =
   | InputElement
   | SelectElement
   | FileSelectElement
+  | FileSelectButtonElement
   | SwitchElement
   | CheckboxElement
   | TabsElement
@@ -301,4 +310,4 @@ export type GriffonElement =
   | GroupElement
   | RowElement
   | ColumnElement
-  | PluginElement;
+  | (PluginElement & BaseElement);

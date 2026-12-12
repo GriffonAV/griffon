@@ -3,12 +3,13 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { resolveTemplate } from "@/lib/utils";
+import type { ButtonElement } from "@/manifest/types";
 
 interface GriffonButtonProps {
-    element: any;
+    element: ButtonElement;
     store?: Record<string, unknown>;
     confirmation?: "Are you sure you want to perform this action?";
-    onAction?: (action: string, event?: any) => Promise<void>;
+    onAction?: (action: string, event?: unknown) => unknown;
 }
 
 export default function GriffonButton({

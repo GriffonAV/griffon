@@ -13,8 +13,8 @@ import { pluginFailureMessage } from "@/manifest/engine/griffonSteps";
 
 type Props = {
   element: ScannerTableElement;
-  store: Record<string, any>;
-  onAction?: (action: string, event?: any) => void;
+  store: Record<string, unknown>;
+  onAction?: (action: string, event?: unknown) => void;
 };
 
 type ScanData = {
