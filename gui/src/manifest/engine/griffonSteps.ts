@@ -137,3 +137,29 @@ export function callOutcomeWrites(
   }
   return writes;
 }
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function hasCallObject(step: { fields?: unknown; with?: unknown }): boolean {
+  return isPlainObject(step.fields) || isPlainObject(step.with);
+}
+
+export function buildCallObject(
+  step: { fields?: unknown; with?: unknown },
+  resolve: (path: string) => unknown,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (isPlainObject(step.fields)) {
+    for (const [name, path] of Object.entries(step.fields)) {
+      if (typeof path === "string") out[name] = resolve(path);
+    }
+  }
+  if (isPlainObject(step.with)) {
+    for (const [name, value] of Object.entries(step.with)) {
+      out[name] = value !== null && typeof value === "object" ? structuredClone(value) : value;
+    }
+  }
+  return out;
+}

@@ -91,6 +91,7 @@ export type ManifestInteraction = {
 export type ManifestSection = {
   id?: unknown;
   tab?: unknown;
+  title?: unknown;
   contents?: ManifestElement[];
 };
 

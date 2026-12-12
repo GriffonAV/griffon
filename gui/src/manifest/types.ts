@@ -266,6 +266,7 @@ export type GriffonInteraction = {
 export type GriffonSection = {
   id: string;
   tab: string;
+  title?: string;
   contents: GriffonElement[];
 };
 

@@ -3,8 +3,10 @@ import type { PluginManifest, InteractionStep } from "@/bindings/PluginContext";
 import { usePlugins } from "@/bindings/PluginContext";
 import { resolveFromPath, resolveTemplate } from "@/lib/utils";
 import {
+    buildCallObject,
     callOutcomeWrites,
     errorMessage,
+    hasCallObject,
     pluginFailureMessage,
     removeMatching,
     replayWrites,
@@ -97,9 +99,11 @@ async function CallPlgFnStep(
 
     let returnValue: string;
     try {
-        const resolvedValue = step.from
-            ? resolveFromPath(step.from, { store: ctx.state, event })
-            : step.args;
+        const resolvedValue = hasCallObject(step)
+            ? buildCallObject(step, (path) => resolveFromPath(path, { store: ctx.state, event }))
+            : step.from
+                ? resolveFromPath(step.from, { store: ctx.state, event })
+                : step.args;
 
         const args = buildPluginArgs(resolvedValue);
 

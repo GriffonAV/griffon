@@ -109,6 +109,18 @@ fn manifest_functions(manifest: &toml::Table) -> BTreeSet<String> {
         }
     }
 
+    let tabs = manifest
+        .get("tabs")
+        .and_then(|tabs| tabs.as_array())
+        .into_iter()
+        .flatten();
+    for tab in tabs {
+        let elements = tab.get("elements").and_then(|e| e.as_array());
+        for element in elements.into_iter().flatten() {
+            collect_element_calls(element, &mut functions);
+        }
+    }
+
     functions
 }
 
@@ -159,13 +171,34 @@ fn manifest_functions_include_element_calls() {
         [[interactions.steps]]
         type = "execute_function"
         fn = "from_step"
+
+        [[tabs]]
+        name = "Main"
+
+        [[tabs.elements]]
+        type = "button"
+        call = "v2_top"
+
+        [[tabs.elements]]
+        type = "row"
+        children = [{ type = "button", call = "v2_nested" }]
         "#,
     )
     .unwrap();
 
     assert_eq!(
         manifest_functions(&manifest),
-        BTreeSet::from(["from_step", "in_row", "in_tab", "top_level"].map(String::from))
+        BTreeSet::from(
+            [
+                "from_step",
+                "in_row",
+                "in_tab",
+                "top_level",
+                "v2_nested",
+                "v2_top"
+            ]
+            .map(String::from)
+        )
     );
 }
 
