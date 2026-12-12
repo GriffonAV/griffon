@@ -300,7 +300,7 @@ test("table actions send the selected keys, drop processed rows, clear the selec
       name: "Restore",
       action: "action:items__restore",
       disabled_if: "!selection.items",
-      variant: "default",
+      variant: "primary",
       confirmation: "Restore {{selection.items.length}} file(s)?",
     },
     {

@@ -344,7 +344,7 @@ function compileTableActions(
       name: selectionTemplate(action.name ?? fn, selectionPath),
       action: `action:${buttonId}`,
       disabled_if: `!${selectionPath}`,
-      variant: action.variant ?? (index === 0 ? "default" : "secondary"),
+      variant: action.variant ?? (index === 0 ? "primary" : "secondary"),
     };
     for (const field of ACTION_TEMPLATED_FIELDS.filter((field) => field !== "name")) {
       if (action[field] !== undefined) button[field] = selectionTemplate(action[field], selectionPath);
