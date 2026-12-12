@@ -386,42 +386,18 @@ jobs:
           npm --prefix e2e-tests ci
           cargo install tauri-driver --version 2.2.0 --locked
 
-      - name: Build release daemon, plugin runner, and scanner
-        run: cargo build --release --locked -p griffon-daemon -p griffon-daemon-runner -p griffon_scanner
+      - name: Build release daemon, runner, and test plugins
+        run: >-
+          cargo build --release --locked -p griffon-daemon -p griffon-daemon-runner
+          -p griffon_scanner -p griffon_cleaner -p plugin_template
+          --features griffon_scanner/e2e-fixtures
 
       - name: Build release GUI
         working-directory: gui
-        run: npm exec -- tauri build --no-bundle -- --locked
+        run: >-
+          npm exec -- tauri build --no-bundle
+          --config '{"app":{"withGlobalTauri":true}}' -- --locked
 
       - name: Run WebdriverIO with the daemon
         shell: bash
-        run: |
-          getent group griffon >/dev/null || sudo groupadd --system griffon
-          sudo usermod -aG griffon "$(id -un)"
-
-          sudo install -d -m 0755 /usr/lib/griffon/plugins
-          sudo install -m 0644 target/release/libgriffon_scanner.so \
-            plugins/griffon_scanner/libgriffon_scanner.toml /usr/lib/griffon/plugins/
-
-          sudo systemd-run --unit=griffon-e2e --service-type=exec \
-            --property=RuntimeDirectory=griffon \
-            --property=LogsDirectory=griffon \
-            --setenv="GRIFFON_RUNNER_BINARY=$PWD/target/release/griffon-daemon-runner" \
-            "$PWD/target/release/griffon-daemon"
-          trap 'sudo systemctl stop griffon-e2e; sudo journalctl -u griffon-e2e --no-pager -n 100' EXIT
-
-          socket=/run/griffon/griffon.sock
-          for attempt in {1..50}; do
-            if [[ -S "$socket" && $(stat -c '%G:%a' "$socket") == griffon:660 ]]; then
-              break
-            fi
-            sleep 0.2
-          done
-          if [[ ! -S "$socket" || $(stat -c '%G:%a' "$socket") != griffon:660 ]]; then
-            echo 'Griffon daemon did not create its socket with the expected permissions.' >&2
-            exit 1
-          fi
-
-          # sg applies the new group membership without restarting the Actions runner.
-          sg griffon -c 'xvfb-run -a npm --prefix e2e-tests run wdio'
-          sudo systemctl is-active --quiet griffon-e2e
+        run: bash e2e-tests/run-on-ci.sh

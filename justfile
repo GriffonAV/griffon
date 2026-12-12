@@ -59,6 +59,10 @@ test:
     python3 plugins/griffon_scanner/tests/fixtures/generate_fixtures.py
     cargo llvm-cov
 
+# Run the desktop tests against the release GUI and a running daemon.
+test-e2e:
+    npm --prefix e2e-tests run wdio
+
 # cleaner benchmark VM (provisioned, repo mounted at ~/Griffon)
 bench-vm:
     cd plugins/griffon_cleaner/bench && vagrant up && vagrant ssh
