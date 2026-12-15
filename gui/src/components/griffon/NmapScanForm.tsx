@@ -5,11 +5,20 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import type {
+  GriffonActionHandler,
+  GriffonStore,
+  NmapScanFormElement,
+} from "@/components/types";
 import { resolveFromPath } from "@/lib/utils";
 
 type Request = Record<string, string | boolean>;
 type ContainerInfo = { name: string; image: string; status: string };
-type Props = { element: { id: string; from?: string }; store: Record<string, unknown>; onAction?: (action: string, event?: { value?: string; checked?: boolean }) => Promise<void> | void };
+type Props = {
+  element: NmapScanFormElement;
+  store: GriffonStore;
+  onAction?: GriffonActionHandler;
+};
 
 const profiles = [
   ["quick", "Quick scan", "Common ports"], ["service", "Service discovery", "Identify versions"],
@@ -29,11 +38,16 @@ export default function NmapScanForm({ element, store, onAction }: Props) {
   const [isScanning, setIsScanning] = useState(false);
   const request = (resolveFromPath(element.from, { store }) ?? {}) as Request;
   const exegol = (resolveFromPath("store.data.exegol_containers", { store }) ?? {}) as { message?: string; containers?: ContainerInfo[] };
-  const set = (action: string, value: string | boolean) => onAction?.(action, typeof value === "boolean" ? { checked: value } : { value });
+  const set = (action: string, value: string | boolean) =>
+    onAction?.(action, {
+      id: element.id,
+      source: element.id,
+      ...(typeof value === "boolean" ? { checked: value } : { value }),
+    });
   const selectedProfile = String(request.profile ?? "quick");
   const runScan = async () => {
     setIsScanning(true);
-    try { await onAction?.("nmap.run"); } finally { setIsScanning(false); }
+    try { await onAction?.("nmap.run", { id: element.id, source: element.id }); } finally { setIsScanning(false); }
   };
 
   return <div id={element.id} className="mx-auto w-full max-w-5xl space-y-5">
@@ -46,7 +60,7 @@ export default function NmapScanForm({ element, store, onAction }: Props) {
     <Card><CardContent className="pt-6"><div className="mb-3 flex items-center gap-2 text-sm font-semibold"><ScanLine className="size-4 text-primary" /> Scan profile</div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{profiles.map(([value, title, description]) => <button key={value} type="button" onClick={() => set("nmap.set_profile", value)} className={`rounded-xl border p-4 text-left transition-colors ${selectedProfile === value ? "border-primary bg-primary/10" : "border-border hover:bg-muted/50"}`}><p className="font-medium">{title}</p><p className="mt-1 text-xs text-muted-foreground">{description}</p></button>)}</div></CardContent></Card>
 
     <div className="grid gap-5 lg:grid-cols-[1.25fr_0.75fr]">
-      <Card><CardContent className="space-y-4 pt-6"><div className="flex items-center gap-2 text-sm font-semibold"><Container className="size-4 text-primary" /> Execution environment</div><label className="text-xs font-medium text-muted-foreground">Run Nmap from</label><Choice value={String(request.executor ?? "local")} onChange={(value) => set("nmap.set_executor", value)} options={[["local", "This computer"], ["exegol", "Exegol container"]]} />{request.executor === "exegol" && <><div className="flex gap-2"><Input value={String(request.exegol_container ?? "")} onChange={(event) => set("nmap.set_exegol_container", event.target.value)} placeholder="Container name, e.g. htb" /><Button variant="outline" onClick={() => onAction?.("nmap.refresh_exegol")}><RefreshCw /> Refresh</Button></div>{exegol.message && <p className="text-xs text-muted-foreground">{exegol.message}</p>}{exegol.containers?.map((container) => <button key={container.name} type="button" onClick={() => set("nmap.set_exegol_container", container.name)} className="flex w-full items-center justify-between rounded-lg border border-border p-3 text-left hover:bg-muted/50"><span><span className="block text-sm font-medium">{container.name}</span><span className="text-xs text-muted-foreground">{container.image}</span></span><span className="text-xs text-muted-foreground">{container.status}</span></button>)}</>}</CardContent></Card>
+      <Card><CardContent className="space-y-4 pt-6"><div className="flex items-center gap-2 text-sm font-semibold"><Container className="size-4 text-primary" /> Execution environment</div><label className="text-xs font-medium text-muted-foreground">Run Nmap from</label><Choice value={String(request.executor ?? "local")} onChange={(value) => set("nmap.set_executor", value)} options={[["local", "This computer"], ["exegol", "Exegol container"]]} />{request.executor === "exegol" && <><div className="flex gap-2"><Input value={String(request.exegol_container ?? "")} onChange={(event) => set("nmap.set_exegol_container", event.target.value)} placeholder="Container name, e.g. htb" /><Button variant="outline" onClick={() => onAction?.("nmap.refresh_exegol", { id: element.id, source: element.id })}><RefreshCw /> Refresh</Button></div>{exegol.message && <p className="text-xs text-muted-foreground">{exegol.message}</p>}{exegol.containers?.map((container) => <button key={container.name} type="button" onClick={() => set("nmap.set_exegol_container", container.name)} className="flex w-full items-center justify-between rounded-lg border border-border p-3 text-left hover:bg-muted/50"><span><span className="block text-sm font-medium">{container.name}</span><span className="text-xs text-muted-foreground">{container.image}</span></span><span className="text-xs text-muted-foreground">{container.status}</span></button>)}</>}</CardContent></Card>
       <Card><CardContent className="space-y-4 pt-6"><div className="flex items-center gap-2 text-sm font-semibold"><SlidersHorizontal className="size-4 text-primary" /> Core options</div><label className="block text-xs font-medium text-muted-foreground">Timing</label><Choice value={String(request.timing ?? "t4")} onChange={(value) => set("nmap.set_timing", value)} options={[["t3", "T3 — Conservative"], ["t4", "T4 — Fast"]]} /><label className="block text-xs font-medium text-muted-foreground">TCP method</label><Choice value={String(request.scan_type ?? "auto")} onChange={(value) => set("nmap.set_scan_type", value)} options={[["auto", "Automatic"], ["connect", "TCP connect"], ["syn", "SYN — requires privileges"]]} /><Input value={String(request.ports ?? "")} onChange={(event) => set("nmap.set_ports", event.target.value)} placeholder="Custom ports: 22,80,443" /></CardContent></Card>
     </div>
 

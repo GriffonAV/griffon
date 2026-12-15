@@ -1,25 +1,26 @@
+import type { GriffonActionHandler, GriffonSection, GriffonStore } from "@/components/types";
+import type { ActionState } from "@/lib/griffonStore";
 import GriffonElementRenderer from "@/renderer/GriffonElementRenderer";
 
 interface GriffonSectionRendererProps {
-  section: {
-    id: string;
-    contents: any[];
-  };
-  store?: Record<string, any>;
-  onAction?: (action: string, event?: any) => void;
+  section: GriffonSection;
+  store?: GriffonStore;
+  onAction?: GriffonActionHandler;
+  actionState?: ActionState;
 }
 
 export default function GriffonSectionRenderer({
   section,
   store = {},
   onAction,
+  actionState,
 }: GriffonSectionRendererProps) {
-  // console.log("Rendering GriffonSectionRenderer for section:", section.id);
-  // console.log("Section contents:", section.contents);
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-row items-center py-2">
-        <span className="font-bold text-2xl">{section.id.charAt(0).toUpperCase() + section.id.slice(1).replace(/_/g, ' ')}</span>
+        <span className="font-bold text-2xl">
+          {section.id.charAt(0).toUpperCase() + section.id.slice(1).replace(/_/g, " ")}
+        </span>
       </div>
       {section.contents?.map((element) => (
         <GriffonElementRenderer
@@ -27,6 +28,7 @@ export default function GriffonSectionRenderer({
           element={element}
           store={store}
           onAction={onAction}
+          actionState={actionState}
         />
       ))}
     </div>

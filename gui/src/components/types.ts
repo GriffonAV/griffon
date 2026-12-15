@@ -1,11 +1,8 @@
+import type { ActionOutcome } from "../lib/griffonStore";
+
 export type Gap = "none" | "xs" | "sm" | "md" | "lg" | "xl";
 export type Align = "start" | "center" | "end" | "stretch";
-export type Justify =
-  | "start"
-  | "center"
-  | "end"
-  | "space-between"
-  | "space-around";
+export type Justify = "start" | "center" | "end" | "space-between" | "space-around";
 
 export type TextVariant = "body" | "title" | "subtitle" | "caption" | "status";
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
@@ -16,8 +13,11 @@ export type BaseElement = {
   id?: string;
   name?: string;
   bind?: string;
+  action?: string;
   visible_if?: string;
   disabled_if?: string;
+  disabled?: boolean;
+  pending?: boolean;
 };
 
 export type TextElement = BaseElement & {
@@ -31,12 +31,13 @@ export type TextElement = BaseElement & {
 export type ButtonElement = BaseElement & {
   type: "button";
   name: string;
-  variant?: "primary" | "secondary" | "ghost" | "danger" | "success";
+  variant?: "primary" | "secondary" | "outline" | "ghost" | "danger" | "success";
   size?: "sm" | "md" | "lg";
   disabled?: boolean;
   full_width?: boolean;
   icon?: string;
   action?: string;
+  confirmation?: string;
 };
 
 export type DividerElement = BaseElement & {
@@ -106,6 +107,7 @@ export type SelectElement = BaseElement & {
   value?: string;
   disabled?: boolean;
   options?: SelectOption[];
+  options_from?: string;
   action?: string;
 };
 
@@ -117,7 +119,16 @@ export type FileSelectElement = BaseElement & {
   value?: string;
   button_label?: string;
   accept?: string;
+  className?: string;
   disabled?: boolean;
+  action?: string;
+};
+
+export type FileSelectButtonElement = BaseElement & {
+  type: "file_select_button";
+  id: string;
+  name?: string;
+  accept_directory?: boolean;
   action?: string;
 };
 
@@ -288,7 +299,29 @@ export type CleanerCandidateListValue = {
   file_types?: string[];
 };
 
-export type CleanerCandidateListElement = {
+export type CleanerTableElement = BaseElement & {
+  type: "cleaner_table";
+  id: string;
+  title?: string;
+  from?: string;
+  action?: string;
+};
+
+export type CleanerDeleteResultElement = BaseElement & {
+  type: "cleaner_delete_result";
+  id: string;
+  title?: string;
+  from?: string;
+};
+
+export type CleanerRunOverviewElement = BaseElement & {
+  type: "cleaner_run_overview";
+  id: string;
+  title?: string;
+  from?: string;
+};
+
+export type CleanerCandidateListElement = BaseElement & {
   type: "cleaner_candidate_list";
   id: string;
   title?: string;
@@ -300,12 +333,9 @@ export type CleanerCandidateListElement = {
   deleteAction?: string;
 };
 
-export type GriffonActionHandler = (
-  action: string,
-  element: GriffonElement
-) => void;
+export type GriffonActionHandler = (action: string, event?: unknown) => Promise<ActionOutcome>;
 
-export type CleanerFileTypeSelectorElement = {
+export type CleanerFileTypeSelectorElement = BaseElement & {
   type: "cleaner_file_type_selector";
   id: string;
   title?: string;
@@ -318,7 +348,7 @@ export type CleanerFileTypeSelectorElement = {
   };
 };
 
-export type CleanerDryRunToggleElement = {
+export type CleanerDryRunToggleElement = BaseElement & {
   type: "cleaner_dry_run_toggle";
   id: string;
   title?: string;
@@ -330,7 +360,7 @@ export type CleanerDryRunToggleElement = {
   };
 };
 
-export type ScannerTableElement = {
+export type ScannerTableElement = BaseElement & {
   type: "scanner_table";
   id: string;
   action?: string;
@@ -338,28 +368,36 @@ export type ScannerTableElement = {
   scan_result?: string;
 };
 
-export type ScannerTargetTableElement = {
+export type ScannerTargetTableElement = BaseElement & {
   type: "scanner_target_table";
   id: string;
   action?: string;
   targets?: string;
 };
 
-export type ScannerQuarantineElement = {
+export type ScannerQuarantineElement = BaseElement & {
   type: "scanner_quarantine_table";
   id: string;
   action?: string;
   targets?: string;
-}
+};
 
-export type NmapScanResultsElement = {
+export type NmapScanResultsElement = BaseElement & {
   type: "nmap_scan_results";
   id: string;
   from?: string;
 };
 
-export type NmapScanFormElement = { type: "nmap_scan_form"; id: string; from?: string };
-export type NmapHistoryElement = { type: "nmap_history"; id: string; from?: string };
+export type NmapScanFormElement = BaseElement & {
+  type: "nmap_scan_form";
+  id: string;
+  from?: string;
+};
+export type NmapHistoryElement = BaseElement & {
+  type: "nmap_history";
+  id: string;
+  from?: string;
+};
 
 export type GriffonElement =
   | TextElement
@@ -378,10 +416,16 @@ export type GriffonElement =
   | GroupElement
   | RowElement
   | ColumnElement
+  | FileSelectButtonElement
+  | CleanerTableElement
   | CleanerCandidateListElement
+  | CleanerDeleteResultElement
+  | CleanerRunOverviewElement
   | CleanerFileTypeSelectorElement
   | CleanerDryRunToggleElement
   | ScannerTableElement
+  | ScannerTargetTableElement
+  | ScannerQuarantineElement
   | NmapScanResultsElement
   | NmapScanFormElement
   | NmapHistoryElement;

@@ -1,21 +1,12 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
+import type { FileSelectElement, GriffonActionHandler, GriffonStore } from "@/components/types";
+import { cn, resolveFromPath } from "@/lib/utils";
 
 interface GriffonFileSelectProps {
-  element: {
-    id: string;
-    name?: string;
-    placeholder?: string;
-    accept?: string;
-    button_label?: string;
-    disabled?: boolean;
-    className?: string;
-    action?: string;
-    [key: string]: any;
-  };
-  store?: Record<string, any>;
-  onAction?: (action: string, event?: any) => void;
+  element: FileSelectElement;
+  store?: GriffonStore;
+  onAction?: GriffonActionHandler;
 }
 
 export default function GriffonFileSelect({
@@ -24,17 +15,19 @@ export default function GriffonFileSelect({
   onAction,
 }: GriffonFileSelectProps) {
   const selectedPath =
-    typeof element.bind === "string" ? store[element.bind] : undefined;
+    typeof element.bind === "string" ? resolveFromPath(element.bind, { store }) : undefined;
 
   function handleChange(event: React.ChangeEvent<HTMLInputElement>) {
     const files = event.target.files;
     const file = files?.[0];
-      
+
     if (!file) return;
-    
+
     if (element.action) {
-      onAction?.(element.action, {
-        source: element.id,
+      void onAction?.(element.action, {
+        id: element.id,
+        bind: element.bind,
+        source: element.id ?? element.bind ?? element.action,
         type: "file_select",
         file,
         files: Array.from(files),
@@ -65,6 +58,7 @@ export default function GriffonFileSelect({
           variant="outline"
           disabled={element.disabled}
           onClick={() => {
+            if (!element.id) return;
             const input = document.getElementById(element.id) as HTMLInputElement | null;
             input?.click();
           }}
@@ -72,8 +66,6 @@ export default function GriffonFileSelect({
           {element.button_label ?? "Browse"}
         </Button>
       </div>
-
-      TEST
 
       <input
         id={element.id}

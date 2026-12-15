@@ -1,27 +1,26 @@
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@/components/ui/tabs";
-import type { GriffonActionHandler, TabsElement } from "@/components/types";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import type { GriffonActionHandler, GriffonStore, TabsElement } from "@/components/types";
+import type { ActionState } from "@/lib/griffonStore";
 import GriffonElementRenderer from "@/renderer/GriffonElementRenderer";
 
 type Props = {
   element: TabsElement;
+  store?: GriffonStore;
   onAction?: GriffonActionHandler;
+  actionState?: ActionState;
 };
 
-export default function GriffonTabs({ element, onAction }: Props) {
+export default function GriffonTabs({ element, store, onAction, actionState }: Props) {
   const defaultTab = element.tabs?.[0]?.value;
 
   return (
     <div id={element.id} className="flex flex-col gap-4">
       <Tabs
-        defaultValue={element.value ?? defaultTab}
+        value={element.bind ? element.value : undefined}
+        defaultValue={element.bind ? undefined : (element.value ?? defaultTab)}
         onValueChange={(value) => {
           if (element.action && onAction) {
-            onAction(element.action, {
+            void onAction(element.action, {
               ...element,
               value,
             });
@@ -42,7 +41,9 @@ export default function GriffonTabs({ element, onAction }: Props) {
               <GriffonElementRenderer
                 key={child.id ?? `${tab.value}-${index}`}
                 element={child}
+                store={store}
                 onAction={onAction}
+                actionState={actionState}
               />
             ))}
           </TabsContent>

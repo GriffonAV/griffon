@@ -24,113 +24,127 @@ import CleanerFileTypeSelector from "@/components/griffon/CleanerFileTypeSelecto
 import CleanerDryRunToggle from "@/components/griffon/CleanerDryRunToggle.tsx";
 
 import ScannerTable from "@/components/griffon/ScannerTable";
-import ScannerTargetTable from "@/components/griffon/ScannerTargetTable"
+import ScannerTargetTable from "@/components/griffon/ScannerTargetTable";
 import NmapScanResults from "@/components/griffon/NmapScanResults";
 import NmapScanForm from "@/components/griffon/NmapScanForm";
 import NmapHistory from "@/components/griffon/NmapHistory";
+import type { GriffonActionHandler, GriffonElement, GriffonStore } from "@/components/types";
+import { prepareElement } from "@/lib/griffonElement";
+import type { ActionState } from "@/lib/griffonStore";
 
+const idleActionState: ActionState = {
+  isBusy: false,
+  pendingAction: null,
+  pendingTarget: null,
+  error: null,
+};
 
 interface GriffonElementRendererProps {
-  element: any;
-  store?: Record<string, any>;
-  onAction?: (action: string, event?: any) => any;
+  element: GriffonElement;
+  store?: GriffonStore;
+  onAction?: GriffonActionHandler;
+  actionState?: ActionState;
 }
 
 export default function GriffonElementRenderer({
   element,
   store = {},
   onAction,
+  actionState = idleActionState,
 }: GriffonElementRendererProps) {
+  const preparedElement = prepareElement(element, store, actionState);
+  if (!preparedElement) return null;
+
   const commonProps = {
-    element,
     store,
     onAction,
+    actionState,
   };
 
-  switch (element.type) {
+  switch (preparedElement.type) {
     case "text":
-      return <GriffonText {...commonProps} />;
+      return <GriffonText element={preparedElement} {...commonProps} />;
 
     case "button":
-      return <GriffonButton {...commonProps} />;
+      return <GriffonButton element={preparedElement} {...commonProps} />;
 
     case "group":
-      return <GriffonGroup {...commonProps} />;
+      return <GriffonGroup element={preparedElement} {...commonProps} />;
 
     case "card":
-      return <GriffonCard {...commonProps} />;
+      return <GriffonCard element={preparedElement} {...commonProps} />;
 
     case "column":
-      return <GriffonColumn {...commonProps} />;
+      return <GriffonColumn element={preparedElement} {...commonProps} />;
 
     case "row":
-      return <GriffonRow {...commonProps} />;
+      return <GriffonRow element={preparedElement} {...commonProps} />;
 
     case "divider":
-      return <GriffonDivider {...commonProps} />;
+      return <GriffonDivider element={preparedElement} {...commonProps} />;
 
     case "badge":
-      return <GriffonBadge {...commonProps} />;
+      return <GriffonBadge element={preparedElement} {...commonProps} />;
 
     case "checkbox":
-      return <GriffonCheckbox {...commonProps} />;
+      return <GriffonCheckbox element={preparedElement} {...commonProps} />;
 
     case "input":
-      return <GriffonInput {...commonProps} />;
+      return <GriffonInput element={preparedElement} {...commonProps} />;
 
     case "progress":
-      return <GriffonProgress {...commonProps} />;
+      return <GriffonProgress element={preparedElement} {...commonProps} />;
 
     case "select":
-      return <GriffonSelect {...commonProps} />;
+      return <GriffonSelect element={preparedElement} {...commonProps} />;
 
     case "switch":
-      return <GriffonSwitch {...commonProps} />;
+      return <GriffonSwitch element={preparedElement} {...commonProps} />;
 
     case "table":
-      return <GriffonTable {...commonProps} />;
+      return <GriffonTable element={preparedElement} {...commonProps} />;
 
     case "tabs":
-      return <GriffonTabs {...commonProps} />;
+      return <GriffonTabs element={preparedElement} {...commonProps} />;
 
     case "file_select":
-      return <GriffonFileSelect {...commonProps} />;
+      return <GriffonFileSelect element={preparedElement} {...commonProps} />;
 
     case "file_select_button":
-      return <GriffonFileSelectButton {...commonProps} />;
+      return <GriffonFileSelectButton element={preparedElement} {...commonProps} />;
 
     case "cleaner_table":
-      return <CleanerTable {...commonProps} />;
+      return <CleanerTable element={preparedElement} {...commonProps} />;
 
     case "cleaner_candidate_list":
-      return <CleanerCandidateList {...commonProps} />;
+      return <CleanerCandidateList element={preparedElement} {...commonProps} />;
 
     case "cleaner_delete_result":
-      return <CleanerDeleteResult {...commonProps} />;
+      return <CleanerDeleteResult element={preparedElement} {...commonProps} />;
 
     case "cleaner_run_overview":
-      return <CleanerRunOverview {...commonProps} />;
+      return <CleanerRunOverview element={preparedElement} {...commonProps} />;
 
     case "cleaner_file_type_selector":
-      return <CleanerFileTypeSelector {...commonProps} />;
+      return <CleanerFileTypeSelector element={preparedElement} {...commonProps} />;
 
     case "cleaner_dry_run_toggle":
-      return <CleanerDryRunToggle {...commonProps} />;
+      return <CleanerDryRunToggle element={preparedElement} {...commonProps} />;
 
     case "scanner_table":
-      return <ScannerTable {...commonProps} />;
+      return <ScannerTable element={preparedElement} {...commonProps} />;
 
     case "scanner_target_table":
-      return <ScannerTargetTable {...commonProps} />;
+      return <ScannerTargetTable element={preparedElement} {...commonProps} />;
 
     case "nmap_scan_results":
-      return <NmapScanResults {...commonProps} />;
+      return <NmapScanResults element={preparedElement} {...commonProps} />;
 
     case "nmap_scan_form":
-      return <NmapScanForm {...commonProps} />;
+      return <NmapScanForm element={preparedElement} {...commonProps} />;
 
     case "nmap_history":
-      return <NmapHistory {...commonProps} />;
+      return <NmapHistory element={preparedElement} {...commonProps} />;
 
     default:
       return null;

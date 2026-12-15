@@ -1,0 +1,168 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import type { GriffonElement, GriffonStore } from "../components/types.ts";
+import type { ActionState } from "./griffonStore.ts";
+import { prepareElement } from "./griffonElement.ts";
+
+const idleActionState: ActionState = {
+  isBusy: false,
+  pendingAction: null,
+  pendingTarget: null,
+  error: null,
+};
+
+function prepare<T extends GriffonElement>(
+  element: T,
+  store: GriffonStore,
+  actionState: ActionState = idleActionState
+) {
+  return prepareElement(element, store, actionState);
+}
+
+test("nested bind values become authoritative control values", () => {
+  const store = {
+    asus: {
+      enabled: true,
+      profile: "balanced",
+      label: 42,
+      charge: 75,
+    },
+  };
+
+  assert.equal(
+    prepare({ type: "switch", label: "Panel", bind: "store.asus.enabled" }, store)?.checked,
+    true
+  );
+  assert.equal(prepare({ type: "select", bind: "asus.profile" }, store)?.value, "balanced");
+  assert.equal(prepare({ type: "input", bind: "asus.label" }, store)?.value, "42");
+  assert.equal(prepare({ type: "progress", bind: "asus.charge", value: 0 }, store)?.value, 75);
+});
+
+test("missing bound paths use safe control defaults", () => {
+  assert.equal(prepare({ type: "switch", label: "Panel", bind: "missing" }, {})?.checked, false);
+  assert.equal(prepare({ type: "select", bind: "missing" }, {})?.value, "");
+  assert.equal(prepare({ type: "input", bind: "missing" }, {})?.value, "");
+  assert.equal(prepare({ type: "progress", bind: "missing", value: 50 }, {})?.value, 0);
+});
+
+test("visible_if renders only for a truthy store path", () => {
+  const element: GriffonElement = {
+    type: "text",
+    name: "Advanced",
+    visible_if: "asus.capabilities.tuning",
+  };
+
+  assert.equal(prepare(element, { asus: { capabilities: {} } }), null);
+  assert.notEqual(prepare(element, { asus: { capabilities: { tuning: true } } }), null);
+});
+
+test("disabled_if and global busy disable actionable controls only", () => {
+  const button: GriffonElement = {
+    type: "button",
+    id: "apply",
+    name: "Apply",
+    action: "asus.apply",
+    disabled_if: "asus.locked",
+  };
+
+  assert.equal(prepare(button, { asus: { locked: true } })?.disabled, true);
+  assert.equal(
+    prepare(
+      button,
+      { asus: { locked: false } },
+      {
+        ...idleActionState,
+        isBusy: true,
+        pendingAction: "asus.poll",
+        pendingTarget: "poll",
+      }
+    )?.disabled,
+    true
+  );
+  assert.equal(
+    prepare(
+      { type: "switch", label: "Read only", disabled: false },
+      {},
+      { ...idleActionState, isBusy: true }
+    )?.disabled,
+    false
+  );
+});
+
+test("pending belongs only to the matching id bind or action target", () => {
+  const actionState: ActionState = {
+    ...idleActionState,
+    isBusy: true,
+    pendingAction: "asus.profile",
+    pendingTarget: "profile-control",
+  };
+
+  assert.equal(
+    prepare(
+      {
+        type: "select",
+        id: "profile-control",
+        bind: "asus.profile",
+        action: "asus.profile",
+      },
+      {},
+      actionState
+    )?.pending,
+    true
+  );
+  assert.equal(
+    prepare(
+      {
+        type: "select",
+        id: "other-control",
+        bind: "asus.profile",
+        action: "asus.profile",
+      },
+      {},
+      actionState
+    )?.pending,
+    false
+  );
+});
+
+test("options_from normalizes valid entries and discards malformed values", () => {
+  const prepared = prepare(
+    {
+      type: "select",
+      options_from: "asus.profiles",
+    },
+    {
+      asus: {
+        profiles: [
+          { label: "Balanced", value: "balanced" },
+          { label: 42, value: true },
+          { label: "Missing value" },
+          null,
+          "performance",
+        ],
+      },
+    }
+  );
+
+  assert.deepEqual(prepared?.options, [
+    { label: "Balanced", value: "balanced" },
+    { label: "42", value: "true" },
+  ]);
+});
+
+test("preparation never mutates the manifest element", () => {
+  const element: GriffonElement = {
+    type: "select",
+    id: "profile",
+    bind: "asus.profile",
+    action: "asus.profile",
+    options: [{ label: "Silent", value: "silent" }],
+  };
+  const before = structuredClone(element);
+
+  const prepared = prepare(element, { asus: { profile: "balanced" } });
+
+  assert.deepEqual(element, before);
+  assert.notStrictEqual(prepared, element);
+});
