@@ -6,6 +6,10 @@ import { listen } from "@tauri-apps/api/event";
 import { createPendingRequest, initializeRequestManager, type DaemonPlugin } from "@/services/requestManager";
 import { debugLog } from "@/services/debugManager";
 import { uuidBytesToString } from "@/lib/utils";
+import type { GriffonManifest } from "@/components/types";
+
+export type PluginManifest = GriffonManifest;
+export type { InteractionStep } from "@/components/types";
 
 export type Plugin = {
     file_name: string;
@@ -20,46 +24,6 @@ export type Plugin = {
     status: "healthy" | "busy" | "disabled" | "error";
 };
 
-export interface InteractionStep {
-    type: string;
-    key?: string;
-    value?: any;
-    from?: string;
-    amount?: number;
-    [key: string]: any;
-}
-
-export interface Interaction {
-    id: string;
-    on: string;
-    steps: InteractionStep[];
-}
-
-export interface PluginManifest {
-    plugin: {
-        name: string;
-        id: string;
-        version: string;
-        author: string;
-        description: string;
-        tabs: string[];
-        uuid: string;
-    };
-    ui: {
-        sections: Array<{
-            id: string;
-            tab: string;
-            contents: Array<{
-                type: string;
-                id: string;
-                [key: string]: any;
-            }>;
-        }>;
-    };
-    store: Record<string, any>;
-    interactions: Interaction[];
-}
-
 interface PluginContextType {
     plugins: Plugin[];
     currentPlugin: Plugin | null;
@@ -67,7 +31,7 @@ interface PluginContextType {
     refreshPlugins: () => Promise<void>;
     loadPlugin: (pluginName: string) => Promise<void>;
     deletePlugin: (pluginName: string) => Promise<void>;
-    callPluginFunction: (fnName: string, args: string[]) => Promise<any>;
+    callPluginFunction: (fnName: string, args: string[]) => Promise<string>;
     switchPluginStatus: (pluginUuid: string) => Promise<void>;
     switchPluginNotificationStatus: (pluginUuid: string) => Promise<void>;
 }

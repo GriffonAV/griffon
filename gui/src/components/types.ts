@@ -196,27 +196,49 @@ export type TableElement = BaseElement & {
   action?: string;
 };
 
-export type GriffonInteractionStep =
+export type GriffonStore = Record<string, unknown>;
+
+type InteractionStepFields = {
+  key?: string;
+  value?: unknown;
+  from?: string;
+  amount?: number;
+  fn?: string;
+  args?: unknown[];
+  returnType?: string;
+  [key: string]: unknown;
+};
+
+export type InteractionStep = (
   | {
       type: "set";
-      key: string;
-      value?: string | number | boolean;
+      key?: string;
+      value?: unknown;
       from?: string;
     }
   | {
-      type: "toggle";
-      key: string;
+      type: "toggle" | "increment" | "decrement" | "log";
+      key?: string;
+      amount?: number;
     }
   | {
-      type: "increment";
-      key: string;
-      by?: number;
+      type: "append_remove";
+      key?: string;
+      value?: string;
+      from?: string;
     }
   | {
-      type: "decrement";
-      key: string;
-      by?: number;
-    };
+      type: "execute_function";
+      key?: string;
+      fn?: string;
+      from?: string;
+      args?: unknown[];
+      returnType?: string;
+    }
+) &
+  InteractionStepFields;
+
+export type GriffonInteractionStep = InteractionStep;
 
 export type GriffonInteraction = {
   id: string;
@@ -235,8 +257,19 @@ export type GriffonPlugin = {
   id: string;
   version: string;
   author: string;
-  description?: string;
+  description: string;
+  uuid: string;
   tabs: string[];
+};
+
+export type PluginLifecycle = {
+  mount_action: string;
+  unmount_action?: string;
+  poll_action?: string;
+  poll_interval_ms?: number;
+  pause_when_hidden: boolean;
+  status_path?: string;
+  stop_polling_when: string[];
 };
 
 export type GriffonManifest = {
@@ -244,7 +277,8 @@ export type GriffonManifest = {
   ui: {
     sections: GriffonSection[];
   };
-  store?: Record<string, string | number | boolean | null>;
+  lifecycle?: PluginLifecycle;
+  store?: GriffonStore;
   interactions?: GriffonInteraction[];
 };
 

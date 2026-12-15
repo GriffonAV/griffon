@@ -9,10 +9,36 @@ pub struct PluginManifest {
     pub ui: UI,
 
     #[serde(default)]
+    pub lifecycle: Option<Lifecycle>,
+
+    #[serde(default)]
     pub store: HashMap<String, Value>,
 
     #[serde(default)]
     pub interactions: Vec<Interaction>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Lifecycle {
+    pub mount_action: String,
+
+    #[serde(default)]
+    pub unmount_action: Option<String>,
+
+    #[serde(default)]
+    pub poll_action: Option<String>,
+
+    #[serde(default)]
+    pub poll_interval_ms: Option<u64>,
+
+    #[serde(default)]
+    pub pause_when_hidden: bool,
+
+    #[serde(default)]
+    pub status_path: Option<String>,
+
+    #[serde(default)]
+    pub stop_polling_when: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -83,4 +109,69 @@ pub fn load_plugin_manifest(path: &str) -> Result<PluginManifest, Box<dyn std::e
     let toml_content = fs::read_to_string(path)?;
     let manifest: PluginManifest = toml::from_str(&toml_content)?;
     Ok(manifest)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MINIMAL_MANIFEST: &str = r#"
+[plugin]
+name = "Example"
+id = "example"
+version = "1.0.0"
+author = "Griffon"
+description = "Lifecycle parser fixture"
+uuid = "00000000-0000-0000-0000-000000000000"
+tabs = []
+
+[ui]
+sections = []
+"#;
+
+    #[test]
+    fn parses_optional_lifecycle_metadata() {
+        let manifest: PluginManifest = toml::from_str(&format!(
+            r#"{MINIMAL_MANIFEST}
+
+[lifecycle]
+mount_action = "asus.bootstrap"
+unmount_action = "asus.deactivate"
+poll_action = "asus.poll"
+poll_interval_ms = 2000
+pause_when_hidden = true
+status_path = "asus.availability"
+stop_polling_when = [
+    "missing_service",
+    "incompatible_service",
+    "unsupported_hardware",
+]
+"#
+        ))
+        .expect("manifest with lifecycle should parse");
+
+        let lifecycle = manifest.lifecycle.expect("lifecycle should be present");
+        assert_eq!(lifecycle.mount_action, "asus.bootstrap");
+        assert_eq!(lifecycle.unmount_action.as_deref(), Some("asus.deactivate"));
+        assert_eq!(lifecycle.poll_action.as_deref(), Some("asus.poll"));
+        assert_eq!(lifecycle.poll_interval_ms, Some(2000));
+        assert!(lifecycle.pause_when_hidden);
+        assert_eq!(lifecycle.status_path.as_deref(), Some("asus.availability"));
+        assert_eq!(
+            lifecycle.stop_polling_when,
+            vec![
+                "missing_service",
+                "incompatible_service",
+                "unsupported_hardware",
+            ]
+        );
+    }
+
+    #[test]
+    fn existing_manifest_without_lifecycle_still_parses() {
+        let manifest: PluginManifest =
+            toml::from_str(MINIMAL_MANIFEST).expect("legacy manifest should parse");
+
+        assert!(manifest.lifecycle.is_none());
+    }
 }
