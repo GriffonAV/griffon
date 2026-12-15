@@ -113,7 +113,7 @@ export default function GriffonElementRenderer({
       return <GriffonSwitch {...commonProps} element={element} {...bindProps} />;
 
     case "table":
-      return <GriffonTable {...commonProps} element={element} />;
+      return <GriffonTable {...commonProps} element={element} {...bindProps} />;
 
     case "tabs":
       return <GriffonTabs {...commonProps} element={element} />;
@@ -122,7 +122,7 @@ export default function GriffonElementRenderer({
       return <GriffonFileSelect {...commonProps} element={element} {...bindProps} />;
 
     case "file_select_button":
-      return <GriffonFileSelectButton {...commonProps} element={element} />;
+      return <GriffonFileSelectButton {...commonProps} element={element} {...bindProps} />;
 
     case "cleaner_candidate_list":
       return <CleanerCandidateList {...commonProps} element={element} />;

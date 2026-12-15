@@ -45,6 +45,7 @@ build-deb:
 ## dev utils
 
 update-plugins:
+    rm -rf .config/griffon
     mkdir -p .config/griffon
     cp target/debug/libgriffon_cleaner.so .config/griffon/
     cp target/debug/libgriffon_scanner.so .config/griffon/

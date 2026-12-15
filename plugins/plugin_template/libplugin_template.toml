@@ -5,53 +5,23 @@ uuid = "d0c90f71-b15c-4b7d-afb0-033316c871f9"
 version = "1.0.0"
 author = "Griffon"
 description = "A minimal plugin: type a name and the plugin answers."
-tabs = ["main"]
 
-[store.data]
-error = ""
+[[tabs]]
+name = "Main"
+title = "Say hello"
 
-[store.data.request]
-name = ""
-
-[store.data.result]
-message = ""
-
-[[ui.sections]]
-id = "greeting"
-tab = "main"
-
-[[ui.sections.contents]]
-type = "text"
-id = "title"
-name = "Say hello"
-variant = "title"
-
-[[ui.sections.contents]]
+[[tabs.elements]]
 type = "input"
-id = "name_input"
+field = "name"
 label = "Your name"
 placeholder = "Ada"
-bind = "data.request.name"
 
-[[ui.sections.contents]]
+[[tabs.elements]]
 type = "button"
-id = "greet_button"
 name = "Greet"
 call = "greet"
-args = "data.request"
-disabled_if = "!data.request.name"
-result = "data.result"
-error = "data.error"
+disabled_if = "!name"
 
-[[ui.sections.contents]]
+[[tabs.elements]]
 type = "text"
-id = "greeting_text"
-name = "{{data.result.message}}"
-variant = "body"
-
-[[ui.sections.contents]]
-type = "text"
-id = "error_text"
-name = "{{data.error}}"
-variant = "caption"
-tone = "danger"
+name = "{{greet.message}}"

@@ -157,6 +157,7 @@ export type CheckboxElement = BaseElement & {
   label: string;
   description?: string;
   checked?: boolean;
+  value?: string | number | boolean;
   disabled?: boolean;
   action?: string;
 };
@@ -210,6 +211,9 @@ export type TableElement = BaseElement & {
   selected?: string;
   selectable?: boolean;
   empty_text?: string;
+  label?: string;
+  removable?: boolean;
+  disabled?: boolean;
 };
 
 export type GriffonInteractionStep =
@@ -266,6 +270,7 @@ export type GriffonInteraction = {
 export type GriffonSection = {
   id: string;
   tab: string;
+  title?: string;
   contents: GriffonElement[];
 };
 

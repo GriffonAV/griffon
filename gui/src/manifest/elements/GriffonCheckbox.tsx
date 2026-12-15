@@ -1,5 +1,6 @@
 import { Checkbox } from "@/components/ui/checkbox";
 import type { GriffonActionHandler, CheckboxElement } from "@/manifest/types";
+import { checkboxBoundUpdate, isCheckboxChecked } from "@/manifest/engine/griffonSteps";
 
 type Props = {
   element: CheckboxElement;
@@ -10,7 +11,7 @@ type Props = {
 
 export default function GriffonCheckbox({ element, onAction, boundValue, onBoundChange }: Props) {
   const checkedProps = onBoundChange
-    ? { checked: boundValue === true }
+    ? { checked: isCheckboxChecked(boundValue, element.value) }
     : { defaultChecked: !!element.checked };
 
   return (
@@ -20,7 +21,7 @@ export default function GriffonCheckbox({ element, onAction, boundValue, onBound
         {...checkedProps}
         disabled={element.disabled}
         onCheckedChange={(checked) => {
-          onBoundChange?.(checked === true);
+          onBoundChange?.(checkboxBoundUpdate(boundValue, element.value, checked === true));
           if (element.action && onAction) {
             onAction(element.action, {
               ...element,

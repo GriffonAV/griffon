@@ -109,12 +109,33 @@ fn manifest_functions(manifest: &toml::Table) -> BTreeSet<String> {
         }
     }
 
+    let tabs = manifest
+        .get("tabs")
+        .and_then(|tabs| tabs.as_array())
+        .into_iter()
+        .flatten();
+    for tab in tabs {
+        let elements = tab.get("elements").and_then(|e| e.as_array());
+        for element in elements.into_iter().flatten() {
+            collect_element_calls(element, &mut functions);
+        }
+    }
+
     functions
 }
 
 fn collect_element_calls(element: &toml::Value, functions: &mut BTreeSet<String>) {
     if let Some(call) = element.get("call").and_then(|c| c.as_str()) {
         functions.insert(call.to_string());
+    }
+    if let Some(load) = element.get("load").and_then(|l| l.as_str()) {
+        functions.insert(load.to_string());
+    }
+    let actions = element.get("actions").and_then(|a| a.as_array());
+    for action in actions.into_iter().flatten() {
+        if let Some(call) = action.get("call").and_then(|c| c.as_str()) {
+            functions.insert(call.to_string());
+        }
     }
 
     let children = element.get("children").and_then(|c| c.as_array());
@@ -159,13 +180,42 @@ fn manifest_functions_include_element_calls() {
         [[interactions.steps]]
         type = "execute_function"
         fn = "from_step"
+
+        [[tabs]]
+        name = "Main"
+
+        [[tabs.elements]]
+        type = "button"
+        call = "v2_top"
+
+        [[tabs.elements]]
+        type = "row"
+        children = [{ type = "button", call = "v2_nested" }]
+
+        [[tabs.elements]]
+        type = "table"
+        load = "v2_load"
+        key = "path"
+        actions = [{ name = "Remove", call = "v2_action", send = "paths" }]
         "#,
     )
     .unwrap();
 
     assert_eq!(
         manifest_functions(&manifest),
-        BTreeSet::from(["from_step", "in_row", "in_tab", "top_level"].map(String::from))
+        BTreeSet::from(
+            [
+                "from_step",
+                "in_row",
+                "in_tab",
+                "top_level",
+                "v2_action",
+                "v2_load",
+                "v2_nested",
+                "v2_top"
+            ]
+            .map(String::from)
+        )
     );
 }
 
