@@ -7,6 +7,8 @@ import GriffonCheckbox from "@/components/griffon/GriffonCheckbox";
 import GriffonTabs from "@/components/griffon/GriffonTabs";
 import GriffonBadge from "@/components/griffon/GriffonBadge";
 import GriffonProgress from "@/components/griffon/GriffonProgress";
+import GriffonRange from "@/components/griffon/GriffonRange";
+import GriffonSegmentedSelect from "@/components/griffon/GriffonSegmentedSelect";
 import GriffonCard from "@/components/griffon/GriffonCard";
 import GriffonDivider from "@/components/griffon/GriffonDivider";
 import GriffonTable from "@/components/griffon/GriffonTable";
@@ -94,6 +96,12 @@ export default function GriffonElementRenderer({
 
     case "progress":
       return <GriffonProgress element={preparedElement} {...commonProps} />;
+
+    case "range":
+      return <GriffonRange element={preparedElement} {...commonProps} />;
+
+    case "segmented_select":
+      return <GriffonSegmentedSelect element={preparedElement} {...commonProps} />;
 
     case "select":
       return <GriffonSelect element={preparedElement} {...commonProps} />;

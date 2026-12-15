@@ -151,6 +151,39 @@ test("options_from normalizes valid entries and discards malformed values", () =
   ]);
 });
 
+test("range and segmented controls consume prepared store data", () => {
+  assert.equal(
+    prepare(
+      {
+        type: "range",
+        label: "Charge limit",
+        min: 20,
+        max: 100,
+        value: 20,
+        bind: "asus.charge_limit",
+      },
+      { asus: { charge_limit: 80 } }
+    )?.value,
+    80
+  );
+
+  const segmented = prepare(
+    {
+      type: "segmented_select",
+      bind: "asus.profile",
+      options_from: "asus.profiles",
+    },
+    {
+      asus: {
+        profile: "balanced",
+        profiles: [{ label: "Balanced", value: "balanced" }],
+      },
+    }
+  );
+  assert.equal(segmented?.value, "balanced");
+  assert.deepEqual(segmented?.options, [{ label: "Balanced", value: "balanced" }]);
+});
+
 test("preparation never mutates the manifest element", () => {
   const element: GriffonElement = {
     type: "select",

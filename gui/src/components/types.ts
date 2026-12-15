@@ -176,6 +176,28 @@ export type ProgressElement = BaseElement & {
   show_value?: boolean;
 };
 
+export type RangeElement = BaseElement & {
+  type: "range";
+  label: string;
+  description?: string;
+  min: number;
+  max: number;
+  step?: number;
+  unit?: string;
+  value?: number;
+  action?: string;
+};
+
+export type SegmentedSelectElement = BaseElement & {
+  type: "segmented_select";
+  label?: string;
+  description?: string;
+  value?: string;
+  options?: SelectOption[];
+  options_from?: string;
+  action?: string;
+};
+
 export type TableColumn = {
   key: string;
   label: string;
@@ -410,6 +432,8 @@ export type GriffonElement =
   | TabsElement
   | BadgeElement
   | ProgressElement
+  | RangeElement
+  | SegmentedSelectElement
   | CardElement
   | DividerElement
   | TableElement

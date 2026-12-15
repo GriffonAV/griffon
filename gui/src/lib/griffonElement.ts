@@ -56,9 +56,11 @@ export function prepareElement<T extends GriffonElement>(
         break;
       case "select":
       case "input":
+      case "segmented_select":
         prepared.value = stringValue(boundValue);
         break;
       case "progress":
+      case "range":
         prepared.value = numberValue(boundValue);
         break;
       case "tabs":
@@ -67,7 +69,10 @@ export function prepareElement<T extends GriffonElement>(
     }
   }
 
-  if (prepared.type === "select" && prepared.options_from) {
+  if (
+    (prepared.type === "select" || prepared.type === "segmented_select") &&
+    prepared.options_from
+  ) {
     prepared.options = normalizeOptions(resolveFromPath(prepared.options_from, { store }));
   }
 
