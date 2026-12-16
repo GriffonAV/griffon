@@ -2503,8 +2503,10 @@ version = "0.1.0"
 dependencies = [
  "abi_stable",
  "plugin_sdk",
+ "semver",
  "serde",
  "serde_json",
+ "zbus",
 ]
 
 [[package]]

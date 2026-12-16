@@ -12,6 +12,8 @@ abi_stable = { workspace = true }
 plugin_sdk = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+semver = { workspace = true }
+zbus = { workspace = true }
 
 [package.metadata.release]
 release = false

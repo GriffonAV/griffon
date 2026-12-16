@@ -1,3 +1,4 @@
+pub mod dbus;
 pub mod fake;
 
 use std::fmt;
