@@ -3,6 +3,8 @@ use std::io::ErrorKind;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use futures_util::future::{Either, select};
+use futures_util::{StreamExt, pin_mut, stream};
 use semver::{Version, VersionReq};
 use zbus::blocking::Connection;
 use zbus::zvariant::OwnedObjectPath;
@@ -12,7 +14,10 @@ use crate::api::{
     SystemState,
 };
 
-use super::{AsusdBackend, BackendError, BackendErrorKind, DetectedSystem, SignalSource};
+use super::{
+    AsusdBackend, BackendError, BackendErrorKind, DetectedSystem, SignalKeepRunning,
+    SignalPublisher, SignalSource, SignalUpdate,
+};
 
 const SERVICE: &str = "xyz.ljones.Asusd";
 const PLATFORM_PATH: &str = "/xyz/ljones";
@@ -302,10 +307,75 @@ impl AsusdBackend for DbusAsusdBackend {
         &self,
         _capabilities: &SystemCapabilities,
     ) -> Result<Box<dyn SignalSource>, BackendError> {
-        Err(BackendError::new(
-            BackendErrorKind::UnsupportedCapability,
-            "D-Bus signals are not initialized",
-        ))
+        let registry = self.registry.lock().map_err(|_| backend_failure())?.clone();
+        let mut paths = vec![PLATFORM_PATH.to_string()];
+        paths.extend(registry.booleans.values().map(ToString::to_string));
+        Ok(Box::new(DbusSignalSource { paths }))
+    }
+}
+
+struct DbusSignalSource {
+    paths: Vec<String>,
+}
+
+impl SignalSource for DbusSignalSource {
+    fn run(
+        self: Box<Self>,
+        keep_running: SignalKeepRunning,
+        publish: SignalPublisher,
+    ) -> Result<(), BackendError> {
+        async_io::block_on(async move {
+            let connection = zbus::connection::Builder::system()
+                .map_err(map_zbus_error)?
+                .method_timeout(METHOD_TIMEOUT)
+                .build()
+                .await
+                .map_err(map_zbus_error)?;
+            let properties_rule = "type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path_namespace='/xyz/ljones'";
+            let owner_rule = "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='xyz.ljones.Asusd'";
+            let properties =
+                zbus::MessageStream::for_match_rule(properties_rule, &connection, Some(32))
+                    .await
+                    .map_err(map_zbus_error)?;
+            let owners = zbus::MessageStream::for_match_rule(owner_rule, &connection, Some(32))
+                .await
+                .map_err(map_zbus_error)?;
+            let messages = stream::select(properties, owners);
+            pin_mut!(messages);
+
+            while keep_running() {
+                let next = messages.next();
+                let timer = async_io::Timer::after(Duration::from_millis(250));
+                pin_mut!(next, timer);
+                if let Either::Left((Some(message), _)) = select(next, timer).await {
+                    let message = message.map_err(map_zbus_error)?;
+                    let header = message.header();
+                    let member = header.member().map(ToString::to_string);
+                    match member.as_deref() {
+                        Some("NameOwnerChanged") => {
+                            if let Ok((name, _old_owner, new_owner)) =
+                                message.body().deserialize::<(String, String, String)>()
+                                && name == SERVICE
+                                && new_owner.is_empty()
+                            {
+                                publish(SignalUpdate::ServiceUnavailable);
+                                break;
+                            }
+                        }
+                        Some("PropertiesChanged") => {
+                            let path = header.path().map(ToString::to_string);
+                            if path.as_ref().is_some_and(|path| self.paths.contains(path)) {
+                                // Property payloads are reconciled through the typed proxies. This
+                                // avoids guessing a value when a signal is invalidated or malformed.
+                                publish(SignalUpdate::Dirty);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Ok(())
+        })
     }
 }
 
