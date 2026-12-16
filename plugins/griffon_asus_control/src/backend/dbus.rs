@@ -244,11 +244,11 @@ impl AsusdBackend for DbusAsusdBackend {
                     None
                 },
                 charge_limit: if capabilities.has_charge_limit {
-                    Some(
+                    Some(normalize_charge_limit(
                         platform
                             .charge_control_end_threshold()
                             .map_err(map_zbus_error)?,
-                    )
+                    )?)
                 } else {
                     None
                 },
@@ -474,6 +474,16 @@ fn normalize_boolean_value(value: i32) -> Result<bool, BackendError> {
     }
 }
 
+fn normalize_charge_limit(value: u8) -> Result<u8, BackendError> {
+    if (20..=100).contains(&value) {
+        Ok(value)
+    } else {
+        Err(malformed_response(
+            "asusd returned a malformed charge limit",
+        ))
+    }
+}
+
 fn map_zbus_error(error: zbus::Error) -> BackendError {
     match &error {
         zbus::Error::InputOutput(io) if io.kind() == ErrorKind::TimedOut => {
@@ -575,6 +585,20 @@ mod tests {
         );
         assert_eq!(normalize_boolean_metadata(&attrs, 2, 0, 1, &[], 1), None);
         assert_eq!(normalize_boolean_metadata(&attrs, 1, -1, -1, &[], -1), None);
+    }
+
+    #[test]
+    fn charge_limit_accepts_only_the_public_control_range() {
+        assert_eq!(normalize_charge_limit(20).unwrap(), 20);
+        assert_eq!(normalize_charge_limit(100).unwrap(), 100);
+        assert_eq!(
+            normalize_charge_limit(19).unwrap_err().kind,
+            BackendErrorKind::MalformedResponse
+        );
+        assert_eq!(
+            normalize_charge_limit(101).unwrap_err().kind,
+            BackendErrorKind::MalformedResponse
+        );
     }
 
     #[test]
