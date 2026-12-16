@@ -1,0 +1,17 @@
+[package]
+name = "griffon_asus_control"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+abi_stable = { workspace = true }
+plugin_sdk = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[package.metadata.release]
+release = false

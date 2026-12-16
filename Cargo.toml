@@ -17,6 +17,7 @@ members = [
     "plugins/griffon_scanner",
     "plugins/docker_helper",
     "plugins/griffon_nmap",
+    "plugins/griffon_asus_control",
 
     # GUI and CLI
     "gui/src-tauri",

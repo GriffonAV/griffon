@@ -2498,6 +2498,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "griffon_asus_control"
+version = "0.1.0"
+dependencies = [
+ "abi_stable",
+ "plugin_sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "griffon_cleaner"
 version = "0.3.0"
 dependencies = [
