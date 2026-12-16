@@ -170,6 +170,23 @@ impl<B: AsusdBackend, C: Clock> SessionLease<B, C> {
         }
     }
 
+    pub fn active_snapshot(&self) -> Result<CacheSnapshot, BackendError> {
+        let now = self.clock.monotonic_ms();
+        let state = self.state.lock().map_err(|_| session_failure())?;
+        let snapshot = self.cache.snapshot().ok_or_else(session_failure)?;
+        if !state.active
+            || now >= state.lease_expires_ms
+            || snapshot.generation != state.generation
+            || !snapshot.service_available
+        {
+            return Err(BackendError::new(
+                BackendErrorKind::BackendFailure,
+                "Refresh ASUS Control before changing a setting",
+            ));
+        }
+        Ok(snapshot)
+    }
+
     pub fn mode(&self) -> SessionMode {
         self.state.lock().expect("session lock").mode
     }

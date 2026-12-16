@@ -190,11 +190,7 @@ impl<B: AsusdBackend, C: Clock> AsusControlService<B, C> {
     }
 
     fn ready_snapshot(&self) -> Result<CacheSnapshot, PluginError> {
-        self.session
-            .cache()
-            .snapshot()
-            .filter(|snapshot| snapshot.service_available)
-            .ok_or_else(|| backend_error("Open ASUS Control and refresh its state first"))
+        self.session.active_snapshot().map_err(map_backend_error)
     }
 
     fn current_response(&self) -> Result<AsusResponse, PluginError> {
@@ -295,6 +291,12 @@ mod tests {
 
         fn unix_ms(&self) -> u64 {
             self.now.load(Ordering::SeqCst)
+        }
+    }
+
+    impl FakeClock {
+        fn advance(&self, milliseconds: u64) {
+            self.now.fetch_add(milliseconds, Ordering::SeqCst);
         }
     }
 
@@ -497,6 +499,41 @@ mod tests {
             BUSY
         );
         service.write_in_progress.store(false, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn writes_require_an_active_unexpired_session() {
+        let backend = Arc::new(FakeAsusdBackend::new(
+            DetectedSystem {
+                version: "6.3.8".into(),
+                capabilities: capabilities(),
+            },
+            state(),
+        ));
+        let clock = Arc::new(FakeClock::default());
+        let service = AsusControlService::new(Arc::clone(&backend), Arc::clone(&clock));
+
+        service.bootstrap().unwrap();
+        service.deactivate().unwrap();
+        assert_eq!(
+            service
+                .set_charge_limit(SetValueArgs { value: 80 })
+                .unwrap_err()
+                .code,
+            BACKEND_FAILURE
+        );
+        assert!(backend.charge_writes().is_empty());
+
+        service.bootstrap().unwrap();
+        clock.advance(10_000);
+        assert_eq!(
+            service
+                .set_charge_limit(SetValueArgs { value: 80 })
+                .unwrap_err()
+                .code,
+            BACKEND_FAILURE
+        );
+        assert!(backend.charge_writes().is_empty());
     }
 
     #[test]

@@ -332,7 +332,7 @@ impl SignalSource for DbusSignalSource {
                 .build()
                 .await
                 .map_err(map_zbus_error)?;
-            let properties_rule = "type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path_namespace='/xyz/ljones'";
+            let properties_rule = "type='signal',sender='xyz.ljones.Asusd',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path_namespace='/xyz/ljones'";
             let owner_rule = "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='xyz.ljones.Asusd'";
             let properties =
                 zbus::MessageStream::for_match_rule(properties_rule, &connection, Some(32))
@@ -348,7 +348,10 @@ impl SignalSource for DbusSignalSource {
                 let next = messages.next();
                 let timer = async_io::Timer::after(Duration::from_millis(250));
                 pin_mut!(next, timer);
-                if let Either::Left((Some(message), _)) = select(next, timer).await {
+                if let Either::Left((message, _)) = select(next, timer).await {
+                    let Some(message) = message else {
+                        return Err(signal_stream_ended());
+                    };
                     let message = message.map_err(map_zbus_error)?;
                     let header = message.header();
                     let member = header.member().map(ToString::to_string);
@@ -531,6 +534,13 @@ fn backend_failure() -> BackendError {
     )
 }
 
+fn signal_stream_ended() -> BackendError {
+    BackendError::new(
+        BackendErrorKind::BackendFailure,
+        "The asusd signal stream ended",
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -648,5 +658,12 @@ mod tests {
                 .message
                 .contains("secret payload")
         );
+    }
+
+    #[test]
+    fn ended_signal_stream_is_a_bounded_fallback_error() {
+        let error = signal_stream_ended();
+        assert_eq!(error.kind, BackendErrorKind::BackendFailure);
+        assert_eq!(error.message, "The asusd signal stream ended");
     }
 }
