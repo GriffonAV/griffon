@@ -114,14 +114,16 @@ function buildPluginArgs(value: unknown): string[] {
 }
 
 function routerError(value: unknown): PluginInvocationError | null {
-  if (!isRecord(value) || value.ok !== false) return null;
+  if (
+    !isRecord(value) ||
+    value.ok !== false ||
+    typeof value.code !== "number" ||
+    typeof value.message !== "string"
+  ) {
+    return null;
+  }
 
-  const code = typeof value.code === "number" ? value.code : INTERNAL_ERROR_CODE;
-  const message =
-    typeof value.message === "string"
-      ? value.message
-      : "Plugin returned an error without a message";
-  return new PluginInvocationError(code, message);
+  return new PluginInvocationError(value.code, value.message);
 }
 
 function normalizeInvocationError(error: unknown): PluginInvocationError {
@@ -234,7 +236,8 @@ export async function executeManifestAction(
   action: string,
   store: GriffonStore,
   callPluginFunction: CallPluginFunction,
-  event?: unknown
+  event?: unknown,
+  shouldContinue: () => boolean = () => true,
 ): Promise<ExecuteActionResult> {
   let next = cloneStore(store);
   let didCallPlugin = false;
@@ -243,6 +246,7 @@ export async function executeManifestAction(
     if (interaction.on !== action) continue;
 
     for (const step of interaction.steps ?? []) {
+      if (!shouldContinue()) break;
       const result = await executeStep(next, step, callPluginFunction, event);
       next = result.store;
       didCallPlugin ||= result.didCallPlugin;
@@ -293,7 +297,8 @@ export class ManifestActionCoordinator {
         action,
         this.store,
         this.callPluginFunction,
-        event
+        event,
+        () => generation === this.generation,
       );
 
       if (generation !== this.generation) {

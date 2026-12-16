@@ -27,8 +27,14 @@ type ScanData = {
 
 export default function ScannerTable({ element, store = {}, onAction }: Props) {
   const scan_result = resolveFromPath(element.scan_result, { store })
-  const scanData: ScanData = scan_result ? JSON.parse(scan_result) : {};
-  const rows: Threat[] = scanData.threats;
+  let scanData = {} as ScanData;
+  try {
+    scanData = typeof scan_result === "string" ? JSON.parse(scan_result) : {} as ScanData;
+  } catch {
+    scanData = {} as ScanData;
+  }
+  const rows: Threat[] = Array.isArray(scanData.threats) ? scanData.threats : [];
+  const selected = element.selected_from ? resolveFromPath(element.selected_from, { store }) : [];
 
   return (
     <div>
@@ -71,8 +77,11 @@ export default function ScannerTable({ element, store = {}, onAction }: Props) {
                 ))}
                 <TableCell>
                   <Checkbox
+                    checked={Array.isArray(selected) && selected.includes(row.path)}
+                    disabled={element.disabled}
                     onCheckedChange={(checked) => {
                       onAction?.(element.action ?? "", {
+                        ...element,
                         value: row.path,
                         checked: checked,
                       });

@@ -155,6 +155,33 @@ test("router error envelopes preserve the previous store and expose code and mes
   assert.deepEqual(coordinator.snapshot().store, initial);
 });
 
+test("domain responses with ok false remain usable store data", async () => {
+  const initial = { result: null };
+  const definition = manifest(initial, [
+    {
+      type: "execute_function",
+      fn: "delete_selected",
+      key: "store.result",
+      returnType: "json",
+    },
+  ]);
+  const response = {
+    ok: false,
+    deleted_count: 1,
+    deleted_bytes: 4096,
+    failed: [{ path: "/tmp/busy", message: "in use" }],
+  };
+
+  const result = await executeManifestAction(
+    definition,
+    "change",
+    initial,
+    async () => JSON.stringify(response),
+  );
+
+  assert.deepEqual(result.store, { result: response });
+});
+
 test("malformed json requested as json is an action error", async () => {
   const definition = manifest({ result: null }, [
     {
@@ -234,6 +261,29 @@ test("invalidate causes an unresolved action result to be ignored", async () => 
   assert.equal(outcome.status, "ignored");
   assert.deepEqual(coordinator.snapshot().store, initial);
   assert.deepEqual(publishedStores, []);
+});
+
+test("invalidate prevents later steps of an unresolved action from dispatching", async () => {
+  const pending = deferred<string>();
+  const calls: string[] = [];
+  const definition = manifest({}, [
+    { type: "execute_function", fn: "restore", returnType: "json" },
+    { type: "execute_function", fn: "list", returnType: "json" },
+  ]);
+  const coordinator = new ManifestActionCoordinator(
+    definition,
+    async (name) => {
+      calls.push(name);
+      return name === "restore" ? pending.promise : "{}";
+    },
+  );
+
+  const running = coordinator.run("change");
+  coordinator.invalidate();
+  pending.resolve("{}");
+
+  assert.equal((await running).status, "ignored");
+  assert.deepEqual(calls, ["restore"]);
 });
 
 test("deferred retirement lets lifecycle unmount dispatch before invalidation", async () => {

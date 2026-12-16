@@ -3,7 +3,7 @@ import test from "node:test";
 
 import type { GriffonElement, GriffonStore } from "../components/types.ts";
 import type { ActionState } from "./griffonStore.ts";
-import { prepareElement } from "./griffonElement.ts";
+import { buildElementEvent, prepareElement } from "./griffonElement.ts";
 
 const idleActionState: ActionState = {
   isBusy: false,
@@ -44,6 +44,45 @@ test("missing bound paths use safe control defaults", () => {
   assert.equal(prepare({ type: "select", bind: "missing" }, {})?.value, "");
   assert.equal(prepare({ type: "input", bind: "missing" }, {})?.value, "");
   assert.equal(prepare({ type: "progress", bind: "missing", value: 50 }, {})?.value, 0);
+});
+
+test("wrongly typed bound values use safe defaults without throwing", () => {
+  assert.equal(
+    prepare(
+      { type: "switch", label: "Panel", bind: "enabled" },
+      { enabled: "false" },
+    )?.checked,
+    false,
+  );
+  assert.doesNotThrow(() =>
+    prepare(
+      { type: "progress", bind: "usage", value: 50 },
+      { usage: { toString: null } },
+    ),
+  );
+  assert.equal(
+    prepare(
+      { type: "progress", bind: "usage", value: 50 },
+      { usage: { toString: null } },
+    )?.value,
+    0,
+  );
+});
+
+test("control events preserve manifest fields and add target metadata", () => {
+  const element: GriffonElement = {
+    type: "input",
+    id: "threads",
+    label: "Thread count",
+    bind: "settings.threads",
+    action: "scanner.set_threads",
+  };
+
+  assert.deepEqual(buildElementEvent(element, { value: "8" }), {
+    ...element,
+    source: "threads",
+    value: "8",
+  });
 });
 
 test("visible_if renders only for a truthy store path", () => {

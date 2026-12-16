@@ -226,6 +226,7 @@ export type TableElement = BaseElement & {
   columns?: TableColumn[];
   rows?: TableRowData[];
   from?: string;
+  selected_from?: string;
   action?: string;
 };
 
@@ -388,6 +389,7 @@ export type ScannerTableElement = BaseElement & {
   action?: string;
   columns?: ScannerTableColumn[];
   scan_result?: string;
+  selected_from?: string;
 };
 
 export type ScannerTargetTableElement = BaseElement & {

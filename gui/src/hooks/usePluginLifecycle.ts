@@ -16,6 +16,7 @@ const idleLifecycleState = (): LifecycleState => ({
 export function usePluginLifecycle(
   lifecycle: PluginLifecycle | undefined,
   runAction: (action: string, event?: unknown) => Promise<ActionOutcome>,
+  invalidatePendingAction: () => void,
 ) {
   const runActionRef = useRef(runAction);
   runActionRef.current = runAction;
@@ -32,8 +33,10 @@ export function usePluginLifecycle(
 
     const controller = new PluginLifecycleController(
       lifecycle,
-      (action) => runActionRef.current(action),
+      (action) => runAction(action),
       setState,
+      undefined,
+      invalidatePendingAction,
     );
     controllerRef.current = controller;
     setState(controller.snapshot());
@@ -57,7 +60,7 @@ export function usePluginLifecycle(
         controllerRef.current = null;
       }
     };
-  }, [lifecycle]);
+  }, [invalidatePendingAction, lifecycle, runAction]);
 
   const refresh = useCallback(async (): Promise<ActionOutcome> => {
     const controller = controllerRef.current;

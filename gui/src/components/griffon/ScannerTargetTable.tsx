@@ -39,6 +39,7 @@ export default function ScannerTargetTable({ element, store = {}, onAction }: Pr
                 </TableCell>
               <TableCell>
                 <Button
+                  disabled={element.disabled}
                   onClick={() => {
                     onAction?.(element.action ?? "", {
                       value: row,

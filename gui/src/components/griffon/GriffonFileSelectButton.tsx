@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { open } from "@tauri-apps/plugin-dialog";
+import { dispatchSelections } from "@/lib/selectionDispatch";
 
 interface GriffonFileSelectProps {
   element: {
@@ -39,10 +40,9 @@ export default function GriffonFileSelect({
 
     const paths = Array.isArray(selected) ? selected : [selected];
 
-    paths.forEach((path) => {
-      console.log("path : ", path)
+    await dispatchSelections(paths, async (path) => {
       if (element.action) {
-        onAction?.(element.action, {
+        await onAction?.(element.action, {
           value: path,
           append: true,
         });

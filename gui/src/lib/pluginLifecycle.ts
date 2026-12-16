@@ -67,6 +67,7 @@ export class PluginLifecycleController {
   private readonly runAction: LifecycleActionRunner;
   private readonly onStateChange: (state: LifecycleState) => void;
   private readonly clock: LifecycleClock;
+  private readonly invalidatePendingAction: () => void;
   private state = initialState();
   private timer: unknown;
   private visible = true;
@@ -74,17 +75,22 @@ export class PluginLifecycleController {
   private sessionActive = false;
   private sessionToken = 0;
   private consecutiveFailures = 0;
+  private stableStopped = false;
+  private inFlight: Promise<ActionOutcome> | null = null;
+  private visibilityTransition: Promise<void> = Promise.resolve();
 
   constructor(
     lifecycle: PluginLifecycle,
     runAction: LifecycleActionRunner,
     onStateChange: (state: LifecycleState) => void,
     clock: LifecycleClock = systemLifecycleClock,
+    invalidatePendingAction: () => void = () => undefined,
   ) {
     this.lifecycle = lifecycle;
     this.runAction = runAction;
     this.onStateChange = onStateChange;
     this.clock = clock;
+    this.invalidatePendingAction = invalidatePendingAction;
   }
 
   activate(): Promise<ActionOutcome> {
@@ -92,30 +98,40 @@ export class PluginLifecycleController {
   }
 
   refresh(): Promise<ActionOutcome> {
+    this.stableStopped = false;
     return this.startMount(true);
   }
 
-  async setVisible(visible: boolean): Promise<void> {
-    if (this.disposed || visible === this.visible) return;
-    if (!this.lifecycle.pause_when_hidden) return;
+  setVisible(visible: boolean): Promise<void> {
+    if (this.disposed || visible === this.visible) return Promise.resolve();
+    if (!this.lifecycle.pause_when_hidden) return Promise.resolve();
 
     this.visible = visible;
-
     if (!visible) {
       this.cancelTimer();
       this.sessionToken += 1;
-      const shouldDeactivate = this.sessionActive;
-      this.sessionActive = false;
-      this.consecutiveFailures = 0;
-      this.setState({ ...this.state, phase: "idle", error: null });
-
-      if (shouldDeactivate && this.lifecycle.unmount_action) {
-        await this.runAction(this.lifecycle.unmount_action);
-      }
-      return;
+      this.invalidatePendingAction();
     }
 
-    await this.startMount(true);
+    this.visibilityTransition = this.visibilityTransition.then(async () => {
+      if (!visible) {
+        const shouldDeactivate = this.sessionActive;
+        this.sessionActive = false;
+        this.consecutiveFailures = 0;
+        if (!this.stableStopped) {
+          this.setState({ ...this.state, phase: "idle", error: null });
+        }
+        await this.inFlight;
+        if (shouldDeactivate && this.lifecycle.unmount_action) {
+          await this.runAction(this.lifecycle.unmount_action);
+        }
+        return;
+      }
+
+      if (this.stableStopped) return;
+      await this.startMount(true);
+    });
+    return this.visibilityTransition;
   }
 
   reconcileAfterWrite(): void {
@@ -141,9 +157,13 @@ export class PluginLifecycleController {
     this.sessionActive = false;
     this.sessionToken += 1;
     this.cancelTimer();
+    this.invalidatePendingAction();
 
     if (shouldDeactivate && this.lifecycle.unmount_action) {
-      void this.runAction(this.lifecycle.unmount_action);
+      void (async () => {
+        await this.inFlight;
+        await this.runAction(this.lifecycle.unmount_action!);
+      })();
     }
   }
 
@@ -161,7 +181,10 @@ export class PluginLifecycleController {
     const token = this.sessionToken;
     this.setState({ ...this.state, phase: "mounting", error: null });
 
-    const outcome = await this.runAction(this.lifecycle.mount_action);
+    const operation = this.runAction(this.lifecycle.mount_action);
+    this.inFlight = operation;
+    const outcome = await operation;
+    if (this.inFlight === operation) this.inFlight = null;
     if (!this.isCurrent(token)) return ignoredOutcome();
 
     switch (outcome.status) {
@@ -188,7 +211,10 @@ export class PluginLifecycleController {
   private async poll(token: number): Promise<void> {
     if (!this.isCurrent(token) || !this.lifecycle.poll_action) return;
 
-    const outcome = await this.runAction(this.lifecycle.poll_action);
+    const operation = this.runAction(this.lifecycle.poll_action);
+    this.inFlight = operation;
+    const outcome = await operation;
+    if (this.inFlight === operation) this.inFlight = null;
     if (!this.isCurrent(token)) return;
 
     switch (outcome.status) {
@@ -219,6 +245,7 @@ export class PluginLifecycleController {
       error: null,
       lastSuccessAt: this.clock.now(),
     };
+    this.stableStopped = state.phase === "stopped";
     this.setState(state);
 
     if (state.phase === "ready" && this.lifecycle.poll_action) {

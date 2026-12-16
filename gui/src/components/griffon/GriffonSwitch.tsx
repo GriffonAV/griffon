@@ -1,5 +1,6 @@
 import { Switch } from "@/components/ui/switch";
 import type { GriffonActionHandler, SwitchElement } from "@/components/types";
+import { buildElementEvent } from "@/lib/griffonElement";
 import { useEffect, useState } from "react";
 
 type Props = {
@@ -20,12 +21,10 @@ export default function GriffonSwitch({ element, onAction }: Props) {
     setLocalChecked(nextChecked);
     if (!element.action || !onAction) return;
 
-    const outcome = await onAction(element.action, {
-      id: element.id,
-      bind: element.bind,
-      source: element.id ?? element.bind ?? element.action,
-      checked: nextChecked,
-    });
+    const outcome = await onAction(
+      element.action,
+      buildElementEvent(element, { checked: nextChecked }),
+    );
     if (outcome.status === "error") {
       setLocalChecked(Boolean(element.checked));
     }

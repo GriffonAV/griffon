@@ -6,6 +6,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { GriffonActionHandler, SelectElement } from "@/components/types";
+import { buildElementEvent } from "@/lib/griffonElement";
 import { useEffect, useState } from "react";
 
 type Props = {
@@ -26,12 +27,10 @@ export default function GriffonSelect({ element, onAction }: Props) {
     setLocalValue(nextValue);
     if (!element.action || !onAction) return;
 
-    const outcome = await onAction(element.action, {
-      id: element.id,
-      bind: element.bind,
-      source: element.id ?? element.bind ?? element.action,
-      value: nextValue,
-    });
+    const outcome = await onAction(
+      element.action,
+      buildElementEvent(element, { value: nextValue }),
+    );
     if (outcome.status === "error") {
       setLocalValue(element.value ?? "");
     }

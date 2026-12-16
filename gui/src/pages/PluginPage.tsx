@@ -1,5 +1,5 @@
 import { AlertCircle, Loader2, RefreshCw } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { usePlugins } from "@/bindings/PluginContext";
 import GriffonSectionRenderer from "@/renderer/GriffonSectionRenderer";
@@ -7,7 +7,7 @@ import type { GriffonSection } from "@/components/types";
 import { useGriffonStore } from "@/hooks/useGriffonStore";
 import { usePluginLifecycle } from "@/hooks/usePluginLifecycle";
 import type { LifecycleState } from "@/lib/pluginLifecycle";
-import type { ActionState } from "@/lib/griffonStore";
+import type { ActionState, PluginInvocationError } from "@/lib/griffonStore";
 import { PageLayout } from "@/components/layout/PageLayout";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -21,7 +21,7 @@ type LifecycleNoticeProps = {
 function LifecycleNotice({ state, actionState, onRetry }: LifecycleNoticeProps) {
   const isLoading = state.phase === "idle" || state.phase === "mounting";
   const isStale = state.phase === "stale";
-  const error = actionState.error ?? state.error;
+  const error = state.error;
 
   if (!isLoading && !isStale && !error) return null;
 
@@ -64,6 +64,20 @@ function LifecycleNotice({ state, actionState, onRetry }: LifecycleNoticeProps) 
   );
 }
 
+function OperationNotice({ error, onDismiss }: { error: PluginInvocationError | null; onDismiss: () => void }) {
+  if (!error) return null;
+  return (
+    <Alert variant="destructive">
+      <AlertCircle />
+      <AlertTitle>Extension operation failed</AlertTitle>
+      <AlertDescription>
+        <p>{error.message}</p>
+        <Button type="button" size="sm" variant="outline" onClick={onDismiss}>Dismiss</Button>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 export default function PluginPage() {
   const { name } = useParams();
   const { plugins, currentPlugin, loadPlugin, isPluginLoading } = usePlugins();
@@ -74,13 +88,19 @@ export default function PluginPage() {
     currentPlugin.file_name === name
       ? currentPlugin.manifest
       : null;
-  const { store, handleAction, actionState, clearActionError } = useGriffonStore(activeManifest);
+  const { store, handleAction, actionState, clearActionError, invalidatePendingAction } =
+    useGriffonStore(activeManifest, currentPlugin?.uuid);
   const {
     state: lifecycleState,
     refresh,
     runPageAction,
-  } = usePluginLifecycle(activeManifest?.lifecycle, handleAction);
+  } = usePluginLifecycle(activeManifest?.lifecycle, handleAction, invalidatePendingAction);
+  const [operationError, setOperationError] = useState<PluginInvocationError | null>(null);
   const lastLoadAttempt = useRef<string | null>(null);
+
+  useEffect(() => {
+    setOperationError(null);
+  }, [currentPlugin?.uuid]);
 
   useEffect(() => {
     const loadAttempt = `${name}:${requestedPlugin?.status}`;
@@ -122,6 +142,12 @@ export default function PluginPage() {
     clearActionError();
     void refresh();
   };
+  const handlePageAction = async (action: string, event?: unknown) => {
+    setOperationError(null);
+    const outcome = await runPageAction(action, event);
+    if (outcome.status === "error") setOperationError(outcome.error);
+    return outcome;
+  };
 
   return (
     <PageLayout
@@ -144,18 +170,23 @@ export default function PluginPage() {
                 />
               </div>
             ) : null}
+            <div className="mx-5">
+              <OperationNotice error={operationError} onDismiss={() => setOperationError(null)} />
+            </div>
 
-            {tabSections.map((section, index) => (
-              <div key={section.id} className="mx-5">
+            <fieldset disabled={actionState.isBusy} className={actionState.isBusy ? "pointer-events-none opacity-75" : undefined}>
+              {tabSections.map((section, index) => (
+                <div key={section.id} className="mx-5">
                 <GriffonSectionRenderer
                   section={section as GriffonSection}
                   store={store}
-                  onAction={runPageAction}
+                  onAction={handlePageAction}
                   actionState={actionState}
                 />
                 {index < tabSections.length - 1 && <hr className="my-4 border-border" />}
-              </div>
-            ))}
+                </div>
+              ))}
+            </fieldset>
           </div>
         );
       })}

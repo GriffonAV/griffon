@@ -1,4 +1,9 @@
-import type { GriffonElement, GriffonStore, SelectOption } from "../components/types.ts";
+import type {
+  BaseElement,
+  GriffonElement,
+  GriffonStore,
+  SelectOption,
+} from "../components/types.ts";
 import type { ActionState } from "./griffonStore.ts";
 import { resolveFromPath } from "./utils.ts";
 
@@ -14,8 +19,11 @@ function stringValue(value: unknown): string {
 }
 
 function numberValue(value: unknown): number {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : 0;
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+function booleanValue(value: unknown): boolean {
+  return typeof value === "boolean" ? value : false;
 }
 
 function normalizeOptions(value: unknown): SelectOption[] {
@@ -36,6 +44,17 @@ export type PreparedElement<T extends GriffonElement> = Extract<
   { type: T["type"] }
 >;
 
+export function buildElementEvent<T extends BaseElement>(
+  element: T,
+  changes: Record<string, unknown>,
+): T & Record<string, unknown> {
+  return {
+    ...element,
+    source: element.id ?? element.bind ?? element.action,
+    ...changes,
+  };
+}
+
 export function prepareElement<T extends GriffonElement>(
   element: T,
   store: GriffonStore,
@@ -52,7 +71,7 @@ export function prepareElement<T extends GriffonElement>(
     switch (prepared.type) {
       case "switch":
       case "checkbox":
-        prepared.checked = Boolean(boundValue);
+        prepared.checked = booleanValue(boundValue);
         break;
       case "select":
       case "input":

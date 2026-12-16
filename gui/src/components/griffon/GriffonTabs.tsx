@@ -29,7 +29,7 @@ export default function GriffonTabs({ element, store, onAction, actionState }: P
       >
         <TabsList className="w-full flex flex-wrap">
           {element.tabs?.map((tab) => (
-            <TabsTrigger key={tab.value} value={tab.value}>
+            <TabsTrigger key={tab.value} value={tab.value} disabled={element.disabled}>
               {tab.label}
             </TabsTrigger>
           ))}

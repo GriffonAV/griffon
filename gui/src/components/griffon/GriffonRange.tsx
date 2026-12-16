@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { GriffonActionHandler, RangeElement } from "@/components/types";
 import { normalizeRangeValue, RangeCommitCoordinator } from "@/lib/rangeCommit";
+import { resolveFromPath } from "@/lib/utils";
 
 type Props = {
   element: RangeElement;
@@ -35,6 +36,7 @@ export default function GriffonRange({ element, onAction }: Props) {
 
   useEffect(() => {
     setDraft(authoritative);
+    coordinatorRef.current?.coordinator.acknowledge();
   }, [authoritative]);
 
   async function commit(rawDraft: number) {
@@ -45,10 +47,18 @@ export default function GriffonRange({ element, onAction }: Props) {
     if (value === null) return;
 
     const outcome = await onAction(element.action, { ...element, value });
-    if (outcome.status === "error") {
+    if (outcome.status === "success") {
+      coordinator.acknowledge();
+      const returned = element.bind
+        ? resolveFromPath(element.bind, { store: outcome.store })
+        : undefined;
+      if (typeof returned === "number") {
+        setDraft(normalizeRangeValue(returned, element));
+      }
+    } else if (outcome.status === "error") {
       coordinator.reset();
       setDraft(authoritative);
-    } else if (outcome.status !== "success") {
+    } else {
       coordinator.reset();
     }
   }

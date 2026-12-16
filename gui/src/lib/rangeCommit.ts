@@ -38,4 +38,8 @@ export class RangeCommitCoordinator {
   reset(): void {
     this.lastSubmitted = null;
   }
+
+  acknowledge(): void {
+    this.lastSubmitted = null;
+  }
 }

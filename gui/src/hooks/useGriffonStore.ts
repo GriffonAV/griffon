@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { PluginManifest } from "@/bindings/PluginContext";
 import { usePlugins } from "@/bindings/PluginContext";
 import type { GriffonStore } from "@/components/types";
 import {
-  deferCoordinatorInvalidation,
   ManifestActionCoordinator,
   type ActionOutcome,
   type ActionState,
@@ -29,20 +28,24 @@ function targetFromEvent(action: string, event: unknown): string {
   return action;
 }
 
-export function useGriffonStore(manifest: PluginManifest | null) {
-  const { callPluginFunction } = usePlugins();
-  const callPluginFunctionRef = useRef(callPluginFunction);
-  callPluginFunctionRef.current = callPluginFunction;
-
-  const coordinatorRef = useRef<ManifestActionCoordinator | null>(null);
+export function useGriffonStore(manifest: PluginManifest | null, pluginUuid?: string) {
+  const { callPluginFunctionFor } = usePlugins();
+  const callPluginFunctionForRef = useRef(callPluginFunctionFor);
+  callPluginFunctionForRef.current = callPluginFunctionFor;
+  const slot = useMemo<{
+    coordinator: ManifestActionCoordinator | null;
+    active: boolean;
+    identity: readonly [PluginManifest | null, string | undefined];
+  }>(
+    () => ({ coordinator: null, active: true, identity: [manifest, pluginUuid] }),
+    [manifest, pluginUuid],
+  );
   const [store, setStore] = useState<GriffonStore>(manifest?.store ?? {});
   const [actionState, setActionState] = useState<ActionState>(emptyActionState);
 
   useEffect(() => {
-    coordinatorRef.current?.invalidate();
-
-    if (!manifest) {
-      coordinatorRef.current = null;
+    slot.active = true;
+    if (!manifest || !pluginUuid) {
       setStore({});
       setActionState(emptyActionState());
       return;
@@ -50,38 +53,36 @@ export function useGriffonStore(manifest: PluginManifest | null) {
 
     const coordinator = new ManifestActionCoordinator(
       manifest,
-      (name, args) => callPluginFunctionRef.current(name, args),
-      setStore,
-      setActionState
+      (name, args) => callPluginFunctionForRef.current(pluginUuid, name, args),
+      (next) => { if (slot.active) setStore(next); },
+      (next) => { if (slot.active) setActionState(next); },
     );
-    coordinatorRef.current = coordinator;
+    slot.coordinator = coordinator;
 
     const snapshot = coordinator.snapshot();
     setStore(snapshot.store);
     setActionState(snapshot.actionState);
 
     return () => {
-      // Other passive cleanups may still dispatch this manifest's unmount
-      // action; retire it one microtask later, before any result can publish.
-      deferCoordinatorInvalidation(coordinator, () => {
-        if (coordinatorRef.current === coordinator) {
-          coordinatorRef.current = null;
-        }
-      });
+      slot.active = false;
     };
-  }, [manifest]);
+  }, [manifest, pluginUuid, slot]);
 
   const handleAction = useCallback(
     async (action: string, event?: unknown): Promise<ActionOutcome> => {
-      const coordinator = coordinatorRef.current;
+      const coordinator = slot.coordinator;
       if (!coordinator) {
         return { status: "ignored", store: {} };
       }
 
       return coordinator.run(action, event, targetFromEvent(action, event));
     },
-    []
+    [slot]
   );
+
+  const invalidatePendingAction = useCallback(() => {
+    slot.coordinator?.invalidate();
+  }, [slot]);
 
   const clearActionError = useCallback(() => {
     setActionState((current) => ({ ...current, error: null }));
@@ -92,5 +93,6 @@ export function useGriffonStore(manifest: PluginManifest | null) {
     handleAction,
     actionState,
     clearActionError,
+    invalidatePendingAction,
   };
 }

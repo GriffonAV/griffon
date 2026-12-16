@@ -1,5 +1,6 @@
 import { Input } from "@/components/ui/input";
 import type { GriffonActionHandler, InputElement } from "@/components/types";
+import { buildElementEvent } from "@/lib/griffonElement";
 import { useEffect, useState } from "react";
 
 type Props = {
@@ -18,12 +19,10 @@ export default function GriffonInput({ element, onAction }: Props) {
     setDraft(value);
     if (!element.action || !onAction) return;
 
-    const outcome = await onAction(element.action, {
-      id: element.id,
-      bind: element.bind,
-      source: element.id ?? element.bind ?? element.action,
-      value,
-    });
+    const outcome = await onAction(
+      element.action,
+      buildElementEvent(element, { value }),
+    );
     if (outcome.status === "error") {
       setDraft(element.value ?? "");
     }

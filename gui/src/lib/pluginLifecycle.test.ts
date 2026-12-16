@@ -223,6 +223,27 @@ test("a configured stable availability stops automatic polling", async () => {
   assert.equal(clock.pendingCount(), 0);
 });
 
+test("a stable stopped lifecycle stays stopped across hide and show", async () => {
+  const clock = new FakeClock();
+  const calls: string[] = [];
+  const controller = new PluginLifecycleController(
+    lifecycle(),
+    async (action) => {
+      calls.push(action);
+      return success({ asus: { availability: "missing_service" } });
+    },
+    () => undefined,
+    clock,
+  );
+
+  await controller.activate();
+  await controller.setVisible(false);
+  await controller.setVisible(true);
+
+  assert.deepEqual(calls, ["mount", "unmount"]);
+  assert.equal(controller.snapshot().phase, "stopped");
+});
+
 test("rapid hidden and visible transitions deactivate and remount once", async () => {
   const clock = new FakeClock();
   const calls: string[] = [];
@@ -292,6 +313,64 @@ test("dispose ignores a late mount result and leaves no timer", async () => {
   assert.deepEqual(calls, ["mount", "unmount"]);
   assert.equal(states.length, stateCountAfterDispose);
   assert.equal(clock.pendingCount(), 0);
+});
+
+test("hide invalidates an in-flight mount before deactivating and remounting", async () => {
+  const clock = new FakeClock();
+  const pendingMount = deferred<ActionOutcome>();
+  const calls: string[] = [];
+  let invalidations = 0;
+  let mounts = 0;
+  const controller = new PluginLifecycleController(
+    lifecycle(),
+    async (action) => {
+      calls.push(action);
+      if (action === "mount" && mounts++ === 0) return pendingMount.promise;
+      return success({ asus: { availability: "ready" } });
+    },
+    () => undefined,
+    clock,
+    () => {
+      invalidations += 1;
+    },
+  );
+
+  const activation = controller.activate();
+  const hidden = controller.setVisible(false);
+  const shown = controller.setVisible(true);
+  assert.equal(invalidations, 1);
+  assert.deepEqual(calls, ["mount"]);
+
+  pendingMount.resolve({ status: "ignored", store: {} });
+  await Promise.all([activation, hidden, shown]);
+
+  assert.deepEqual(calls, ["mount", "unmount", "mount"]);
+  assert.equal(controller.snapshot().phase, "ready");
+});
+
+test("hide waits for an in-flight poll before deactivating", async () => {
+  const clock = new FakeClock();
+  const pendingPoll = deferred<ActionOutcome>();
+  const calls: string[] = [];
+  const controller = new PluginLifecycleController(
+    lifecycle(),
+    async (action) => {
+      calls.push(action);
+      if (action === "poll") return pendingPoll.promise;
+      return success();
+    },
+    () => undefined,
+    clock,
+    () => undefined,
+  );
+
+  await controller.activate();
+  const tick = clock.advance(2000);
+  const hidden = controller.setVisible(false);
+  assert.deepEqual(calls, ["mount", "poll"]);
+  pendingPoll.resolve({ status: "ignored", store: {} });
+  await Promise.all([tick, hidden]);
+  assert.deepEqual(calls, ["mount", "poll", "unmount"]);
 });
 
 test("manual refresh restarts a stable stopped lifecycle", async () => {

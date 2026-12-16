@@ -32,6 +32,7 @@ interface PluginContextType {
     loadPlugin: (pluginName: string) => Promise<void>;
     deletePlugin: (pluginName: string) => Promise<void>;
     callPluginFunction: (fnName: string, args: string[]) => Promise<string>;
+    callPluginFunctionFor: (pluginUuid: string, fnName: string, args: string[]) => Promise<string>;
     switchPluginStatus: (pluginUuid: string) => Promise<void>;
     switchPluginNotificationStatus: (pluginUuid: string) => Promise<void>;
 }
@@ -42,13 +43,14 @@ export function PluginProvider({ children }: { children: ReactNode }) {
     const [isPluginLoading, setIsPluginLoading] = useState(false);
     const [currentPlugin, setCurrentPlugin] = useState<Plugin | null>(null);
 
-    async function callPluginFunction(fnName: string, args: string[]): Promise<string> {
-        if (!currentPlugin) {
+    async function callPluginFunctionFor(pluginUuid: string, fnName: string, args: string[]): Promise<string> {
+        const plugin = plugins.find((candidate) => candidate.uuid === pluginUuid);
+        if (!plugin) {
             throw new Error("No plugin loaded");
         }
 
-        if (currentPlugin.status !== "healthy") {
-            throw new Error(`Plugin ${currentPlugin.display_name} is not enabled`);
+        if (plugin.status !== "healthy") {
+            throw new Error(`Plugin ${plugin.display_name} is not enabled`);
         }
 
         await initializeRequestManager();
@@ -59,7 +61,7 @@ export function PluginProvider({ children }: { children: ReactNode }) {
         }
 
         await invoke("call_plugin", {
-            pluginUuid: currentPlugin.uuid,
+            pluginUuid,
             fnName,
             args,
             requestId,
@@ -67,6 +69,11 @@ export function PluginProvider({ children }: { children: ReactNode }) {
 
         const result = await promise;
         return result;
+    }
+
+    async function callPluginFunction(fnName: string, args: string[]): Promise<string> {
+        if (!currentPlugin) throw new Error("No plugin loaded");
+        return callPluginFunctionFor(currentPlugin.uuid, fnName, args);
     }
 
     async function switchPluginStatus(pluginUuid: string): Promise<void> {
@@ -332,6 +339,7 @@ export function PluginProvider({ children }: { children: ReactNode }) {
                 loadPlugin,
                 deletePlugin,
                 callPluginFunction,
+                callPluginFunctionFor,
                 switchPluginStatus,
                 switchPluginNotificationStatus,
             }}

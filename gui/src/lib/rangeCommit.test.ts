@@ -39,3 +39,10 @@ test("reset allows the same value to be retried after a failed write", () => {
   commits.reset();
   assert.equal(commits.next(63, 50), 63);
 });
+
+test("acknowledging a write allows the same value after authoritative reconciliation", () => {
+  const commits = new RangeCommitCoordinator({ min: 0, max: 100, step: 1 });
+  assert.equal(commits.next(63, 50), 63);
+  commits.acknowledge();
+  assert.equal(commits.next(63, 50), 63);
+});
