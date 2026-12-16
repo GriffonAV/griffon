@@ -21,6 +21,7 @@ use super::{
 
 const SERVICE: &str = "xyz.ljones.Asusd";
 const PLATFORM_PATH: &str = "/xyz/ljones";
+const OBJECT_MANAGER_PATH: &str = "/";
 const ARMOURY_INTERFACE: &str = "xyz.ljones.AsusArmoury";
 const ARMOURY_PATH_PREFIX: &str = "/xyz/ljones/asus_armoury/";
 const METHOD_TIMEOUT: Duration = Duration::from_secs(2);
@@ -168,7 +169,7 @@ impl AsusdBackend for DbusAsusdBackend {
             let manager = zbus::blocking::fdo::ObjectManagerProxy::builder(connection)
                 .destination(SERVICE)
                 .map_err(map_zbus_error)?
-                .path(PLATFORM_PATH)
+                .path(OBJECT_MANAGER_PATH)
                 .map_err(map_zbus_error)?
                 .build()
                 .map_err(map_zbus_error)?;
@@ -188,7 +189,7 @@ impl AsusdBackend for DbusAsusdBackend {
                 }
                 let proxy = Self::armoury_proxy(connection, &path)?;
                 let Ok(name) = proxy.name() else { continue };
-                let Ok(id) = BooleanAttributeId::try_from(name.as_str()) else {
+                let Some(id) = normalize_boolean_attribute_name(&name) else {
                     continue;
                 };
                 let metadata = (
@@ -444,6 +445,14 @@ fn is_armoury_object(path: &str, has_interface: bool) -> bool {
     has_interface && path.starts_with(ARMOURY_PATH_PREFIX)
 }
 
+fn normalize_boolean_attribute_name(name: &str) -> Option<BooleanAttributeId> {
+    match name {
+        "PanelOverdrive" => Some(BooleanAttributeId::PanelOverdrive),
+        "BootSound" => Some(BooleanAttributeId::BootSound),
+        _ => None,
+    }
+}
+
 fn normalize_boolean_metadata(
     available: &[String],
     current: i32,
@@ -561,6 +570,7 @@ mod tests {
 
     #[test]
     fn armoury_objects_must_be_in_namespace_and_have_the_interface() {
+        assert_eq!(OBJECT_MANAGER_PATH, "/");
         assert!(is_armoury_object(
             "/xyz/ljones/asus_armoury/panel_overdrive",
             true
@@ -570,6 +580,20 @@ mod tests {
             "/xyz/ljones/asus_armoury/panel_overdrive",
             false
         ));
+    }
+
+    #[test]
+    fn upstream_armoury_names_map_to_the_closed_internal_allowlist() {
+        assert_eq!(
+            normalize_boolean_attribute_name("PanelOverdrive"),
+            Some(BooleanAttributeId::PanelOverdrive)
+        );
+        assert_eq!(
+            normalize_boolean_attribute_name("BootSound"),
+            Some(BooleanAttributeId::BootSound)
+        );
+        assert_eq!(normalize_boolean_attribute_name("panel_overdrive"), None);
+        assert_eq!(normalize_boolean_attribute_name("ArbitraryPath"), None);
     }
 
     #[test]

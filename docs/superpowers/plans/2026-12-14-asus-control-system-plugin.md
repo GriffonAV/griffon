@@ -243,7 +243,12 @@ Define a `Platform` proxy for destination `xyz.ljones.Asusd`, path `/xyz/ljones`
 
 - [ ] **Step 5: Implement capability discovery and normalized reads**
 
-Use the standard ObjectManager at `/xyz/ljones` to find `xyz.ljones.AsusArmoury` objects. Accept only names `panel_overdrive` and `boot_sound`; retain their discovered paths privately. Do not construct a path from a frontend ID. A malformed feature is omitted; if nothing remains, return unsupported hardware.
+Use the standard ObjectManager at `/` and filter its results to the `/xyz/ljones`
+namespace to find `xyz.ljones.AsusArmoury` objects. Accept only upstream names
+`PanelOverdrive` and `BootSound`, normalize them to the internal IDs
+`panel_overdrive` and `boot_sound`, and retain their discovered paths privately. Do
+not construct a path from a frontend ID. A malformed feature is omitted; if nothing
+remains, return unsupported hardware.
 
 - [ ] **Step 6: Implement write/error mapping helpers**
 
