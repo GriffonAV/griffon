@@ -27,6 +27,9 @@ struct FakeState {
     detected: Result<DetectedSystem, BackendError>,
     system: Result<SystemState, BackendError>,
     signal_error: Option<BackendError>,
+    profile_write_error: Option<BackendError>,
+    charge_write_error: Option<BackendError>,
+    boolean_write_error: Option<BackendError>,
     signals: VecDeque<SignalUpdate>,
     calls: FakeCallCounts,
     profile_writes: Vec<PlatformProfile>,
@@ -41,6 +44,9 @@ impl FakeAsusdBackend {
                 detected: Ok(detected),
                 system: Ok(system),
                 signal_error: None,
+                profile_write_error: None,
+                charge_write_error: None,
+                boolean_write_error: None,
                 signals: VecDeque::new(),
                 calls: FakeCallCounts::default(),
                 profile_writes: Vec::new(),
@@ -81,6 +87,18 @@ impl FakeAsusdBackend {
     pub fn push_signal(&self, signal: SignalUpdate) {
         self.inner.lock().unwrap().signals.push_back(signal);
     }
+
+    pub fn set_profile_write_error(&self, error: Option<BackendError>) {
+        self.inner.lock().unwrap().profile_write_error = error;
+    }
+
+    pub fn set_charge_write_error(&self, error: Option<BackendError>) {
+        self.inner.lock().unwrap().charge_write_error = error;
+    }
+
+    pub fn set_boolean_write_error(&self, error: Option<BackendError>) {
+        self.inner.lock().unwrap().boolean_write_error = error;
+    }
 }
 
 impl AsusdBackend for FakeAsusdBackend {
@@ -100,14 +118,14 @@ impl AsusdBackend for FakeAsusdBackend {
         let mut state = self.inner.lock().unwrap();
         state.calls.profile_writes += 1;
         state.profile_writes.push(value);
-        Ok(())
+        state.profile_write_error.clone().map_or(Ok(()), Err)
     }
 
     fn set_charge_limit(&self, value: u8) -> Result<(), BackendError> {
         let mut state = self.inner.lock().unwrap();
         state.calls.charge_writes += 1;
         state.charge_writes.push(value);
-        Ok(())
+        state.charge_write_error.clone().map_or(Ok(()), Err)
     }
 
     fn set_boolean_attribute(
@@ -118,7 +136,7 @@ impl AsusdBackend for FakeAsusdBackend {
         let mut state = self.inner.lock().unwrap();
         state.calls.boolean_writes += 1;
         state.boolean_writes.push((id, enabled));
-        Ok(())
+        state.boolean_write_error.clone().map_or(Ok(()), Err)
     }
 
     fn signal_source(

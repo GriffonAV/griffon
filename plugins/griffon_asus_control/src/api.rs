@@ -81,6 +81,32 @@ impl TryFrom<u32> for PlatformProfile {
     }
 }
 
+impl TryFrom<&str> for PlatformProfile {
+    type Error = ();
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        match value {
+            "balanced" => Ok(Self::Balanced),
+            "performance" => Ok(Self::Performance),
+            "quiet" => Ok(Self::Quiet),
+            "low_power" => Ok(Self::LowPower),
+            "custom" => Ok(Self::Custom),
+            _ => Err(()),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct SetValueArgs<T> {
+    pub value: T,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct SetBooleanArgs {
+    pub id: String,
+    pub checked: bool,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BooleanAttributeId {

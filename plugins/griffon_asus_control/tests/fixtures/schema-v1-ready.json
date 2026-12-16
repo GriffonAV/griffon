@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "availability": "ready",
+  "availability_flags": {
+    "is_loading": false,
+    "is_ready": true,
+    "is_missing_service": false,
+    "is_incompatible_service": false,
+    "is_unsupported_hardware": false
+  },
+  "service": {
+    "detected_version": "6.3.8",
+    "supported_versions": ">=6.3.8, <6.6.0",
+    "status_message": "Connected to asusd"
+  },
+  "modules": {
+    "system": {
+      "capabilities": {
+        "has_platform_profile": true,
+        "platform_profiles": [
+          { "label": "Balanced", "value": "balanced" },
+          { "label": "Performance", "value": "performance" }
+        ],
+        "has_charge_limit": true,
+        "has_panel_overdrive": true,
+        "has_boot_sound": true
+      },
+      "state": {
+        "platform_profile": "balanced",
+        "charge_limit": 80,
+        "panel_overdrive": false,
+        "boot_sound": true
+      }
+    }
+  },
+  "freshness": {
+    "updated_at_unix_ms": 0,
+    "stale": false
+  }
+}
