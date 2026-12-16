@@ -3,6 +3,7 @@ pub mod params;
 pub mod router;
 mod wire;
 
+pub use error::PluginError;
 pub use router::PluginRouter;
 
 pub const SDK_VERSION: &str = env!("CARGO_PKG_VERSION");
