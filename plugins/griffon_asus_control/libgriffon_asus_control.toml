@@ -1,0 +1,303 @@
+[plugin]
+name = "ASUS Control"
+id = "662d90f3-a5f9-431a-ba14-925dd2149a4d"
+uuid = "662d90f3-a5f9-431a-ba14-925dd2149a4d"
+version = "1.0.0"
+author = "Griffon"
+description = "Optional System controls backed by an existing asusd service."
+tabs = ["system"]
+
+[lifecycle]
+mount_action = "asus.bootstrap"
+unmount_action = "asus.deactivate"
+poll_action = "asus.poll"
+poll_interval_ms = 2000
+pause_when_hidden = true
+status_path = "asus.availability"
+stop_polling_when = ["missing_service", "incompatible_service", "unsupported_hardware"]
+
+[store.asus]
+schema_version = 1
+availability = "loading"
+
+[store.asus.availability_flags]
+is_loading = true
+is_ready = false
+is_missing_service = false
+is_incompatible_service = false
+is_unsupported_hardware = false
+
+[store.asus.service]
+detected_version = ""
+supported_versions = ">=6.3.8, <6.6.0"
+status_message = "Connecting to asusd"
+
+[store.asus.modules]
+
+[store.asus.freshness]
+stale = false
+
+[ui]
+
+[[ui.sections]]
+id = "asus_system_cockpit"
+tab = "system"
+
+[[ui.sections.contents]]
+type = "card"
+id = "asus_loading_card"
+name = "Connecting to ASUS controls"
+description = "Griffon is reading the capabilities exposed by the installed asusd service."
+visible_if = "store.asus.availability_flags.is_loading"
+
+[[ui.sections.contents.children]]
+type = "text"
+id = "asus_loading_status"
+name = "{{store.asus.service.status_message}}"
+variant = "status"
+tone = "info"
+
+[[ui.sections.contents]]
+type = "card"
+id = "asus_missing_service_card"
+name = "asusd is not available"
+description = "ASUS Control depends on an existing asusd installation. Griffon will not install or start it."
+visible_if = "store.asus.availability_flags.is_missing_service"
+
+[[ui.sections.contents.children]]
+type = "text"
+id = "asus_missing_service_status"
+name = "{{store.asus.service.status_message}}"
+tone = "warning"
+
+[[ui.sections.contents.children]]
+type = "button"
+id = "asus_missing_retry"
+name = "Retry connection"
+variant = "outline"
+icon = "refresh"
+action = "asus.bootstrap"
+
+[[ui.sections.contents]]
+type = "card"
+id = "asus_incompatible_service_card"
+name = "Unsupported asusd version"
+description = "ASUS Control version 1 supports asusd >=6.3.8 and <6.6.0."
+visible_if = "store.asus.availability_flags.is_incompatible_service"
+
+[[ui.sections.contents.children]]
+type = "text"
+id = "asus_incompatible_status"
+name = "{{store.asus.service.status_message}}"
+tone = "warning"
+
+[[ui.sections.contents.children]]
+type = "button"
+id = "asus_incompatible_retry"
+name = "Check again"
+variant = "outline"
+icon = "refresh"
+action = "asus.bootstrap"
+
+[[ui.sections.contents]]
+type = "card"
+id = "asus_unsupported_hardware_card"
+name = "No supported System controls"
+description = "This machine did not expose a compatible platform profile, charge limit, panel overdrive, or boot sound control."
+visible_if = "store.asus.availability_flags.is_unsupported_hardware"
+
+[[ui.sections.contents.children]]
+type = "text"
+id = "asus_unsupported_status"
+name = "{{store.asus.service.status_message}}"
+tone = "neutral"
+
+[[ui.sections.contents.children]]
+type = "button"
+id = "asus_unsupported_retry"
+name = "Refresh capabilities"
+variant = "outline"
+icon = "refresh"
+action = "asus.bootstrap"
+
+[[ui.sections.contents]]
+type = "group"
+id = "asus_ready_cockpit"
+title = "System cockpit"
+description = "Only controls reported by asusd for this machine are shown."
+gap = "lg"
+visible_if = "store.asus.availability_flags.is_ready"
+
+[[ui.sections.contents.children]]
+type = "row"
+id = "asus_summary_row"
+gap = "md"
+wrap = true
+
+[[ui.sections.contents.children.children]]
+type = "card"
+id = "asus_connection_summary"
+name = "Daemon"
+description = "System service connection"
+
+[[ui.sections.contents.children.children.children]]
+type = "text"
+id = "asus_connection_value"
+name = "Connected · asusd {{store.asus.service.detected_version}}"
+variant = "status"
+tone = "success"
+
+[[ui.sections.contents.children.children]]
+type = "card"
+id = "asus_profile_summary"
+name = "Active profile"
+description = "Current authoritative platform profile"
+visible_if = "store.asus.modules.system.capabilities.has_platform_profile"
+
+[[ui.sections.contents.children.children.children]]
+type = "text"
+id = "asus_profile_value"
+name = "{{store.asus.modules.system.state.platform_profile}}"
+variant = "status"
+
+[[ui.sections.contents.children.children]]
+type = "card"
+id = "asus_charge_summary"
+name = "Charge limit"
+description = "Battery charge-control threshold"
+visible_if = "store.asus.modules.system.capabilities.has_charge_limit"
+
+[[ui.sections.contents.children.children.children]]
+type = "text"
+id = "asus_charge_value"
+name = "{{store.asus.modules.system.state.charge_limit}}%"
+variant = "status"
+
+[[ui.sections.contents.children]]
+type = "card"
+id = "asus_profile_control_card"
+name = "Performance profile"
+description = "Choose one of the profiles advertised by asusd."
+visible_if = "store.asus.modules.system.capabilities.has_platform_profile"
+
+[[ui.sections.contents.children.children]]
+type = "segmented_select"
+id = "asus_platform_profile"
+label = "Platform profile"
+description = "The selected value is read back from asusd after every change."
+bind = "store.asus.modules.system.state.platform_profile"
+options_from = "store.asus.modules.system.capabilities.platform_profiles"
+action = "asus.set_platform_profile"
+
+[[ui.sections.contents.children]]
+type = "card"
+id = "asus_charge_control_card"
+name = "Battery care"
+description = "Limit the maximum charge level to reduce time spent at full charge."
+visible_if = "store.asus.modules.system.capabilities.has_charge_limit"
+
+[[ui.sections.contents.children.children]]
+type = "range"
+id = "asus_charge_limit"
+label = "Charge limit"
+description = "Allowed range: 20% to 100%."
+min = 20
+max = 100
+step = 1
+unit = "%"
+bind = "store.asus.modules.system.state.charge_limit"
+action = "asus.set_charge_limit"
+
+[[ui.sections.contents.children]]
+type = "card"
+id = "asus_panel_overdrive_card"
+name = "Panel tuning"
+description = "This firmware control appears only when its typed Armoury attribute is discovered."
+visible_if = "store.asus.modules.system.capabilities.has_panel_overdrive"
+
+[[ui.sections.contents.children.children]]
+type = "switch"
+id = "panel_overdrive"
+label = "Panel overdrive"
+description = "Use the panel overdrive setting exposed by asusd."
+bind = "store.asus.modules.system.state.panel_overdrive"
+visible_if = "store.asus.modules.system.capabilities.has_panel_overdrive"
+action = "asus.set_boolean_attribute"
+
+[[ui.sections.contents.children]]
+type = "card"
+id = "asus_boot_sound_card"
+name = "Firmware sound"
+description = "This firmware control appears only when its typed Armoury attribute is discovered."
+visible_if = "store.asus.modules.system.capabilities.has_boot_sound"
+
+[[ui.sections.contents.children.children]]
+type = "switch"
+id = "boot_sound"
+label = "POST boot sound"
+description = "Enable or disable the firmware boot sound."
+bind = "store.asus.modules.system.state.boot_sound"
+visible_if = "store.asus.modules.system.capabilities.has_boot_sound"
+action = "asus.set_boolean_attribute"
+
+[[interactions]]
+id = "asus_bootstrap"
+on = "asus.bootstrap"
+
+[[interactions.steps]]
+type = "execute_function"
+key = "store.asus"
+fn = "bootstrap"
+returnType = "json"
+
+[[interactions]]
+id = "asus_poll"
+on = "asus.poll"
+
+[[interactions.steps]]
+type = "execute_function"
+key = "store.asus"
+fn = "poll"
+returnType = "json"
+
+[[interactions]]
+id = "asus_deactivate"
+on = "asus.deactivate"
+
+[[interactions.steps]]
+type = "execute_function"
+fn = "deactivate"
+returnType = "json"
+
+[[interactions]]
+id = "asus_set_platform_profile"
+on = "asus.set_platform_profile"
+
+[[interactions.steps]]
+type = "execute_function"
+key = "store.asus"
+from = "event"
+fn = "set_platform_profile"
+returnType = "json"
+
+[[interactions]]
+id = "asus_set_charge_limit"
+on = "asus.set_charge_limit"
+
+[[interactions.steps]]
+type = "execute_function"
+key = "store.asus"
+from = "event"
+fn = "set_charge_limit"
+returnType = "json"
+
+[[interactions]]
+id = "asus_set_boolean_attribute"
+on = "asus.set_boolean_attribute"
+
+[[interactions.steps]]
+type = "execute_function"
+key = "store.asus"
+from = "event"
+fn = "set_boolean_attribute"
+returnType = "json"

@@ -168,6 +168,7 @@ griffon/
 │   ├── griffon_scanner/ # YARA + hash based scanner, quarantine, rule updater
 │   ├── griffon_cleaner/ # system cleaner (profiles/ = shipped configs, bench/ = benchmark VM)
 │   ├── griffon_nmap/    # network scan (nmap)
+│   ├── griffon_asus_control/ # optional ASUS System controls using external asusd
 │   ├── docker_helper/   # Docker helper plugin
 │   └── plugin_template/ # starter template for new plugins
 ├── shared/

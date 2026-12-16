@@ -174,4 +174,22 @@ stop_polling_when = [
 
         assert!(manifest.lifecycle.is_none());
     }
+
+    #[test]
+    fn asus_control_manifest_parses_with_one_system_tab() {
+        let manifest: PluginManifest = toml::from_str(include_str!(
+            "../../../../plugins/griffon_asus_control/libgriffon_asus_control.toml"
+        ))
+        .expect("ASUS Control manifest should parse");
+
+        assert_eq!(manifest.plugin.tabs, vec!["system"]);
+        assert_eq!(
+            manifest
+                .lifecycle
+                .as_ref()
+                .map(|value| value.mount_action.as_str()),
+            Some("asus.bootstrap")
+        );
+        assert_eq!(manifest.ui.sections.len(), 1);
+    }
 }

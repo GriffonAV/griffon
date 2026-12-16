@@ -47,6 +47,13 @@ update-plugins:
     cp plugins/griffon_scanner/libgriffon_scanner.toml .config/griffon/
     cp plugins/griffon_nmap/libgriffon_nmap.toml .config/griffon/
 
+# Optional: requires an independently installed compatible asusd service.
+update-asus-control:
+    cargo build -p griffon_asus_control
+    mkdir -p .config/griffon
+    cp target/debug/libgriffon_asus_control.so .config/griffon/
+    cp plugins/griffon_asus_control/libgriffon_asus_control.toml .config/griffon/
+
 setup-dev-env:
     git config core.hooksPath .githooks
 

@@ -24,7 +24,11 @@ export function resolveFromPath(
 
   let current: any;
 
-  if (trimmed.startsWith("store.")) {
+  if (trimmed === "store") {
+    return context.store;
+  } else if (trimmed === "event") {
+    return context.event;
+  } else if (trimmed.startsWith("store.")) {
     current = context.store;
     trimmed = trimmed.slice("store.".length);
   } else if (trimmed.startsWith("event.")) {
