@@ -77,6 +77,7 @@ impl<B: AsusdBackend, C: Clock> SessionLease<B, C> {
     }
 
     pub fn bootstrap(&self) -> Result<CacheSnapshot, BackendError> {
+        self.deactivate();
         let detected = self.backend.probe()?;
         let state = self.backend.read_system(&detected.capabilities)?;
         let now = self.clock.monotonic_ms();
@@ -196,7 +197,13 @@ impl<B: AsusdBackend, C: Clock> SessionLease<B, C> {
             let publish = Arc::new(move |update| {
                 cache.apply_signal(generation, update, publish_clock.monotonic_ms());
             });
-            let _ = source.run(keep_running, publish);
+            if source.run(keep_running, publish).is_err()
+                && let Ok(mut session) = state.lock()
+                && session.active
+                && session.generation == generation
+            {
+                session.mode = SessionMode::PollingFallback;
+            }
         });
     }
 }
@@ -402,6 +409,54 @@ mod tests {
                 .charge_limit,
             Some(80)
         );
+    }
+
+    #[test]
+    fn failed_rebootstrap_retires_the_previous_generation() {
+        let backend = Arc::new(backend());
+        let session = SessionLease::new(Arc::clone(&backend), Arc::new(FakeClock::default()));
+        let old_generation = session.bootstrap().unwrap().generation;
+        backend.set_probe_result(Err(BackendError::new(
+            BackendErrorKind::MissingService,
+            "missing",
+        )));
+
+        assert_eq!(
+            session.bootstrap().unwrap_err().kind,
+            BackendErrorKind::MissingService
+        );
+        session
+            .cache()
+            .apply_signal(old_generation, SignalUpdate::ChargeLimit(40), 1);
+        assert_eq!(
+            session
+                .cache()
+                .snapshot()
+                .unwrap()
+                .module
+                .state
+                .charge_limit,
+            Some(80)
+        );
+        assert!(session.poll().is_err());
+    }
+
+    #[test]
+    fn signal_worker_startup_failure_switches_to_polling_fallback() {
+        let backend = Arc::new(backend());
+        backend.set_signal_run_error(Some(BackendError::new(
+            BackendErrorKind::BackendFailure,
+            "worker failed",
+        )));
+        let session = SessionLease::new(backend, Arc::new(FakeClock::default()));
+        session.bootstrap().unwrap();
+        for _ in 0..100 {
+            if session.mode() == SessionMode::PollingFallback {
+                break;
+            }
+            thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert_eq!(session.mode(), SessionMode::PollingFallback);
     }
 
     #[test]

@@ -27,6 +27,7 @@ struct FakeState {
     detected: Result<DetectedSystem, BackendError>,
     system: Result<SystemState, BackendError>,
     signal_error: Option<BackendError>,
+    signal_run_error: Option<BackendError>,
     profile_write_error: Option<BackendError>,
     charge_write_error: Option<BackendError>,
     boolean_write_error: Option<BackendError>,
@@ -44,6 +45,7 @@ impl FakeAsusdBackend {
                 detected: Ok(detected),
                 system: Ok(system),
                 signal_error: None,
+                signal_run_error: None,
                 profile_write_error: None,
                 charge_write_error: None,
                 boolean_write_error: None,
@@ -82,6 +84,10 @@ impl FakeAsusdBackend {
 
     pub fn set_signal_error(&self, error: Option<BackendError>) {
         self.inner.lock().unwrap().signal_error = error;
+    }
+
+    pub fn set_signal_run_error(&self, error: Option<BackendError>) {
+        self.inner.lock().unwrap().signal_run_error = error;
     }
 
     pub fn push_signal(&self, signal: SignalUpdate) {
@@ -150,12 +156,14 @@ impl AsusdBackend for FakeAsusdBackend {
         }
         Ok(Box::new(FakeSignalSource {
             inner: Arc::clone(&self.inner),
+            run_error: state.signal_run_error.clone(),
         }))
     }
 }
 
 struct FakeSignalSource {
     inner: Arc<Mutex<FakeState>>,
+    run_error: Option<BackendError>,
 }
 
 impl SignalSource for FakeSignalSource {
@@ -164,6 +172,9 @@ impl SignalSource for FakeSignalSource {
         keep_running: SignalKeepRunning,
         publish: SignalPublisher,
     ) -> Result<(), BackendError> {
+        if let Some(error) = self.run_error {
+            return Err(error);
+        }
         while keep_running() {
             let signal = self.inner.lock().unwrap().signals.pop_front();
             match signal {
