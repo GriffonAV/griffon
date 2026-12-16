@@ -4,6 +4,7 @@ import type { PluginManifest } from "@/bindings/PluginContext";
 import { usePlugins } from "@/bindings/PluginContext";
 import type { GriffonStore } from "@/components/types";
 import {
+  deferCoordinatorInvalidation,
   ManifestActionCoordinator,
   type ActionOutcome,
   type ActionState,
@@ -35,8 +36,7 @@ export function useGriffonStore(manifest: PluginManifest | null) {
 
   const coordinatorRef = useRef<ManifestActionCoordinator | null>(null);
   const [store, setStore] = useState<GriffonStore>(manifest?.store ?? {});
-  const [actionState, setActionState] =
-    useState<ActionState>(emptyActionState);
+  const [actionState, setActionState] = useState<ActionState>(emptyActionState);
 
   useEffect(() => {
     coordinatorRef.current?.invalidate();
@@ -52,7 +52,7 @@ export function useGriffonStore(manifest: PluginManifest | null) {
       manifest,
       (name, args) => callPluginFunctionRef.current(name, args),
       setStore,
-      setActionState,
+      setActionState
     );
     coordinatorRef.current = coordinator;
 
@@ -61,10 +61,13 @@ export function useGriffonStore(manifest: PluginManifest | null) {
     setActionState(snapshot.actionState);
 
     return () => {
-      coordinator.invalidate();
-      if (coordinatorRef.current === coordinator) {
-        coordinatorRef.current = null;
-      }
+      // Other passive cleanups may still dispatch this manifest's unmount
+      // action; retire it one microtask later, before any result can publish.
+      deferCoordinatorInvalidation(coordinator, () => {
+        if (coordinatorRef.current === coordinator) {
+          coordinatorRef.current = null;
+        }
+      });
     };
   }, [manifest]);
 
@@ -77,7 +80,7 @@ export function useGriffonStore(manifest: PluginManifest | null) {
 
       return coordinator.run(action, event, targetFromEvent(action, event));
     },
-    [],
+    []
   );
 
   const clearActionError = useCallback(() => {

@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type {
-  GriffonManifest,
-  GriffonStore,
-  InteractionStep,
-} from "../components/types.ts";
+import type { GriffonManifest, GriffonStore, InteractionStep } from "../components/types.ts";
 import {
+  deferCoordinatorInvalidation,
   executeManifestAction,
   ManifestActionCoordinator,
   PluginInvocationError,
@@ -15,7 +12,7 @@ import {
 function manifest(
   store: GriffonStore,
   steps: InteractionStep[],
-  action = "change",
+  action = "change"
 ): GriffonManifest {
   return {
     plugin: {
@@ -45,16 +42,9 @@ function deferred<T>() {
 
 test("nested set returns a new store without mutating the manifest store", async () => {
   const initial = { system: { enabled: false } };
-  const definition = manifest(initial, [
-    { type: "set", key: "store.system.enabled", value: true },
-  ]);
+  const definition = manifest(initial, [{ type: "set", key: "store.system.enabled", value: true }]);
 
-  const result = await executeManifestAction(
-    definition,
-    "change",
-    initial,
-    async () => "",
-  );
+  const result = await executeManifestAction(definition, "change", initial, async () => "");
 
   assert.deepEqual(result.store, { system: { enabled: true } });
   assert.notStrictEqual(result.store, initial);
@@ -78,7 +68,7 @@ test("execute_function stores parsed JSON at a nested key", async () => {
     definition,
     "change",
     initial,
-    async () => '{"availability":"ready","profile":"balanced"}',
+    async () => '{"availability":"ready","profile":"balanced"}'
   );
 
   assert.deepEqual(result.store, {
@@ -105,7 +95,7 @@ test("execute_function serializes event objects as one JSON argument", async () 
       calls.push({ name, args });
       return "null";
     },
-    { value: { profile: "performance", source: "profile-control" } },
+    { value: { profile: "performance", source: "profile-control" } }
   );
 
   assert.deepEqual(calls, [
@@ -117,15 +107,10 @@ test("execute_function serializes event objects as one JSON argument", async () 
 });
 
 test("an execute_function without a function name does not report a plugin call", async () => {
-  const definition = manifest({}, [
-    { type: "execute_function", returnType: "json" },
-  ]);
+  const definition = manifest({}, [{ type: "execute_function", returnType: "json" }]);
 
-  const result = await executeManifestAction(
-    definition,
-    "change",
-    {},
-    async () => assert.fail("the plugin must not be called"),
+  const result = await executeManifestAction(definition, "change", {}, async () =>
+    assert.fail("the plugin must not be called")
   );
 
   assert.equal(result.didCallPlugin, false);
@@ -133,15 +118,10 @@ test("an execute_function without a function name does not report a plugin call"
 
 test("unknown interaction steps leave the store unchanged", async () => {
   const initial = { value: "before" };
-  const definition = manifest(initial, [
-    { type: "future_step" } as unknown as InteractionStep,
-  ]);
+  const definition = manifest(initial, [{ type: "future_step" } as unknown as InteractionStep]);
 
-  const result = await executeManifestAction(
-    definition,
-    "change",
-    initial,
-    async () => assert.fail("the plugin must not be called"),
+  const result = await executeManifestAction(definition, "change", initial, async () =>
+    assert.fail("the plugin must not be called")
   );
 
   assert.deepEqual(result.store, initial);
@@ -160,7 +140,7 @@ test("router error envelopes preserve the previous store and expose code and mes
   ]);
   const coordinator = new ManifestActionCoordinator(
     definition,
-    async () => '{"ok":false,"code":1102,"message":"permission denied"}',
+    async () => '{"ok":false,"code":1102,"message":"permission denied"}'
   );
 
   const outcome = await coordinator.run("change");
@@ -186,23 +166,16 @@ test("malformed json requested as json is an action error", async () => {
   ]);
 
   await assert.rejects(
-    executeManifestAction(
-      definition,
-      "change",
-      { result: null },
-      async () => "not-json",
-    ),
+    executeManifestAction(definition, "change", { result: null }, async () => "not-json"),
     (error: unknown) =>
       error instanceof PluginInvocationError &&
       error.code === -32603 &&
-      error.message === "Plugin returned malformed JSON",
+      error.message === "Plugin returned malformed JSON"
   );
 });
 
 test("transport errors are bounded instead of exposing backend details", async () => {
-  const definition = manifest({}, [
-    { type: "execute_function", fn: "poll", returnType: "json" },
-  ]);
+  const definition = manifest({}, [{ type: "execute_function", fn: "poll", returnType: "json" }]);
   const coordinator = new ManifestActionCoordinator(definition, async () => {
     throw new Error("socket /run/griffon/griffon.sock disconnected");
   });
@@ -220,9 +193,7 @@ test("transport errors are bounded instead of exposing backend details", async (
 test("a second action is busy instead of queued", async () => {
   const pending = deferred<string>();
   let calls = 0;
-  const definition = manifest({}, [
-    { type: "execute_function", fn: "poll", returnType: "json" },
-  ]);
+  const definition = manifest({}, [{ type: "execute_function", fn: "poll", returnType: "json" }]);
   const coordinator = new ManifestActionCoordinator(definition, async () => {
     calls += 1;
     return pending.promise;
@@ -252,7 +223,7 @@ test("invalidate causes an unresolved action result to be ignored", async () => 
   const coordinator = new ManifestActionCoordinator(
     definition,
     async () => pending.promise,
-    (store) => publishedStores.push(store),
+    (store) => publishedStores.push(store)
   );
 
   const running = coordinator.run("change");
@@ -265,10 +236,36 @@ test("invalidate causes an unresolved action result to be ignored", async () => 
   assert.deepEqual(publishedStores, []);
 });
 
+test("deferred retirement lets lifecycle unmount dispatch before invalidation", async () => {
+  const pending = deferred<string>();
+  let calls = 0;
+  let released = false;
+  const definition = manifest(
+    {},
+    [{ type: "execute_function", fn: "deactivate", returnType: "json" }],
+    "unmount"
+  );
+  const coordinator = new ManifestActionCoordinator(definition, async () => {
+    calls += 1;
+    return pending.promise;
+  });
+
+  deferCoordinatorInvalidation(coordinator, () => {
+    released = true;
+  });
+  const unmount = coordinator.run("unmount");
+
+  assert.equal(calls, 1);
+  await Promise.resolve();
+  assert.equal(released, true);
+  pending.resolve("{}");
+  assert.equal((await unmount).status, "ignored");
+});
+
 test("replaceManifest resets the coordinator to the new manifest store", () => {
   const coordinator = new ManifestActionCoordinator(
     manifest({ generation: 1 }, []),
-    async () => "null",
+    async () => "null"
   );
 
   coordinator.replaceManifest(manifest({ generation: 2 }, []));

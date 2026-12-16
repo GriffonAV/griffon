@@ -1,8 +1,4 @@
-import type {
-  GriffonManifest,
-  GriffonStore,
-  InteractionStep,
-} from "../components/types.ts";
+import type { GriffonManifest, GriffonStore, InteractionStep } from "../components/types.ts";
 import { resolveFromPath, resolveTemplate } from "./utils.ts";
 
 const INTERNAL_ERROR_CODE = -32603;
@@ -65,7 +61,7 @@ function cloneValue(value: unknown): unknown {
 
   if (isRecord(value)) {
     return Object.fromEntries(
-      Object.entries(value).map(([key, nested]) => [key, cloneValue(nested)]),
+      Object.entries(value).map(([key, nested]) => [key, cloneValue(nested)])
     );
   }
 
@@ -76,11 +72,7 @@ function cloneStore(store: GriffonStore): GriffonStore {
   return cloneValue(store) as GriffonStore;
 }
 
-function setByPath(
-  store: GriffonStore,
-  path: string | null | undefined,
-  value: unknown,
-): boolean {
+function setByPath(store: GriffonStore, path: string | null | undefined, value: unknown): boolean {
   if (typeof path !== "string") return false;
 
   let trimmed = path.trim();
@@ -111,9 +103,7 @@ function buildPluginArgs(value: unknown): string[] {
   if (value === undefined || value === null) return [];
 
   if (Array.isArray(value)) {
-    return value.map((item) =>
-      typeof item === "string" ? item : JSON.stringify(item),
-    );
+    return value.map((item) => (typeof item === "string" ? item : JSON.stringify(item)));
   }
 
   if (typeof value === "object") {
@@ -143,13 +133,11 @@ async function executeFunctionStep(
   step: Extract<InteractionStep, { type: "execute_function" }>,
   store: GriffonStore,
   callPluginFunction: CallPluginFunction,
-  event?: unknown,
+  event?: unknown
 ): Promise<GriffonStore> {
   if (!step.fn) return store;
 
-  const resolvedValue = step.from
-    ? resolveFromPath(step.from, { store, event })
-    : step.args;
+  const resolvedValue = step.from ? resolveFromPath(step.from, { store, event }) : step.args;
   const raw = await callPluginFunction(step.fn, buildPluginArgs(resolvedValue));
 
   let parsed: unknown;
@@ -157,10 +145,7 @@ async function executeFunctionStep(
     parsed = JSON.parse(raw);
   } catch {
     if (step.returnType === "json") {
-      throw new PluginInvocationError(
-        INTERNAL_ERROR_CODE,
-        "Plugin returned malformed JSON",
-      );
+      throw new PluginInvocationError(INTERNAL_ERROR_CODE, "Plugin returned malformed JSON");
     }
   }
 
@@ -178,16 +163,14 @@ async function executeStep(
   current: GriffonStore,
   step: InteractionStep,
   callPluginFunction: CallPluginFunction,
-  event?: unknown,
+  event?: unknown
 ): Promise<ExecuteActionResult> {
   const next = cloneStore(current);
 
   switch (step.type) {
     case "set": {
       if (step.key) {
-        const value = step.from
-          ? resolveFromPath(step.from, { store: next, event })
-          : step.value;
+        const value = step.from ? resolveFromPath(step.from, { store: next, event }) : step.value;
         setByPath(next, step.key, value);
       }
       return { store: next, didCallPlugin: false };
@@ -216,11 +199,7 @@ async function executeStep(
       if (step.key) {
         const value = Number(resolveFromPath(step.key, { store: next }) ?? 0);
         const amount = Number(step.amount ?? 1);
-        setByPath(
-          next,
-          step.key,
-          step.type === "increment" ? value + amount : value - amount,
-        );
+        setByPath(next, step.key, step.type === "increment" ? value + amount : value - amount);
       }
       return { store: next, didCallPlugin: false };
     }
@@ -236,12 +215,7 @@ async function executeStep(
         return { store: next, didCallPlugin: false };
       }
       return {
-        store: await executeFunctionStep(
-          step,
-          next,
-          callPluginFunction,
-          event,
-        ),
+        store: await executeFunctionStep(step, next, callPluginFunction, event),
         didCallPlugin: true,
       };
     case "log":
@@ -260,7 +234,7 @@ export async function executeManifestAction(
   action: string,
   store: GriffonStore,
   callPluginFunction: CallPluginFunction,
-  event?: unknown,
+  event?: unknown
 ): Promise<ExecuteActionResult> {
   let next = cloneStore(store);
   let didCallPlugin = false;
@@ -269,12 +243,7 @@ export async function executeManifestAction(
     if (interaction.on !== action) continue;
 
     for (const step of interaction.steps ?? []) {
-      const result = await executeStep(
-        next,
-        step,
-        callPluginFunction,
-        event,
-      );
+      const result = await executeStep(next, step, callPluginFunction, event);
       next = result.store;
       didCallPlugin ||= result.didCallPlugin;
     }
@@ -296,7 +265,7 @@ export class ManifestActionCoordinator {
     manifest: GriffonManifest,
     callPluginFunction: CallPluginFunction,
     onStoreChange: StoreListener = () => undefined,
-    onActionStateChange: ActionStateListener = () => undefined,
+    onActionStateChange: ActionStateListener = () => undefined
   ) {
     this.manifest = manifest;
     this.callPluginFunction = callPluginFunction;
@@ -305,11 +274,7 @@ export class ManifestActionCoordinator {
     this.store = cloneStore(manifest.store ?? {});
   }
 
-  async run(
-    action: string,
-    event?: unknown,
-    target?: string,
-  ): Promise<ActionOutcome> {
+  async run(action: string, event?: unknown, target?: string): Promise<ActionOutcome> {
     if (this.actionState.isBusy) {
       return { status: "busy", store: cloneStore(this.store) };
     }
@@ -328,7 +293,7 @@ export class ManifestActionCoordinator {
         action,
         this.store,
         this.callPluginFunction,
-        event,
+        event
       );
 
       if (generation !== this.generation) {
@@ -388,4 +353,14 @@ export class ManifestActionCoordinator {
     this.actionState = state;
     this.onActionStateChange({ ...state });
   }
+}
+
+export function deferCoordinatorInvalidation(
+  coordinator: ManifestActionCoordinator,
+  release: () => void
+): void {
+  queueMicrotask(() => {
+    coordinator.invalidate();
+    release();
+  });
 }
