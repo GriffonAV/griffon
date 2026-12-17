@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { error } from "@tauri-apps/plugin-log";
@@ -82,10 +82,13 @@ interface PluginContextType {
 }
 const PluginContext = createContext<PluginContextType | undefined>(undefined);
 
+type PluginSwitch = { pending: boolean; revision: number };
+
 export function PluginProvider({ children }: { children: ReactNode }) {
     const [plugins, setPlugins] = useState<Plugin[]>([]);
     const [isPluginLoading, setIsPluginLoading] = useState(false);
     const [currentPlugin, setCurrentPlugin] = useState<Plugin | null>(null);
+    const pluginSwitches = useRef(new Map<string, PluginSwitch>());
 
     async function callPluginFunction(fnName: string, args: string[]): Promise<string> {
         if (!currentPlugin) {
@@ -115,35 +118,42 @@ export function PluginProvider({ children }: { children: ReactNode }) {
     }
 
     async function switchPluginStatus(pluginUuid: string): Promise<void> {
-        await initializeRequestManager();
-        const { requestId, promise } = createPendingRequest<{ enable: boolean }>();
+        const uuid = pluginUuid.toLowerCase();
+        const previousSwitch = pluginSwitches.current.get(uuid);
+        if (previousSwitch?.pending) return;
 
-        setPlugins((prev) =>
-            prev.map((plugin) =>
-                plugin.uuid === pluginUuid
-                    ? { ...plugin, status: "busy" }
-                    : plugin
-            )
-        );
+        const revision = (previousSwitch?.revision ?? 0) + 1;
+        pluginSwitches.current.set(uuid, { pending: true, revision });
 
+        function setSwitchStatus(status: Plugin["status"]) {
+            setPlugins((previous) =>
+                previous.map((plugin) =>
+                    plugin.uuid.toLowerCase() === uuid ? { ...plugin, status } : plugin
+                )
+            );
+        }
+
+        setSwitchStatus("busy");
+        let status: Plugin["status"] = "error";
         try {
+            await initializeRequestManager();
+            const { requestId, promise } = createPendingRequest<{ enable: boolean }>();
             await invoke("switch_status_plugin", {
                 pluginUuid,
                 requestId,
             });
 
             const result = await promise;
-            setPlugins((prev) =>
-                prev.map((plugin) =>
-                    plugin.uuid === pluginUuid
-                        ? { ...plugin,
-                            status: result.enable ? "healthy" : "disabled",
-                        } : plugin
-                )
-            );
+            status = result.enable ? "healthy" : "disabled";
             debugLog("Plugin status switched successfully:", result);
         } catch (err) {
             error(`Failed to switch plugin status: ${err}`);
+        } finally {
+            pluginSwitches.current.set(uuid, { pending: false, revision: revision + 1 });
+            setSwitchStatus(status);
+        }
+
+        if (status === "error") {
             await refreshPlugins();
         }
     }
@@ -194,6 +204,26 @@ export function PluginProvider({ children }: { children: ReactNode }) {
 
     async function refreshPlugins() {
         debugLog("Refreshing plugins...");
+        const switchesAtStart = new Map(pluginSwitches.current);
+
+        function applyDaemonStatuses(statuses?: ReadonlyMap<string, Plugin["status"]>) {
+            const protectedUuids = new Set<string>();
+            for (const [uuid, current] of pluginSwitches.current) {
+                const originalRevision = switchesAtStart.get(uuid)?.revision ?? 0;
+                if (current.pending || current.revision !== originalRevision) {
+                    protectedUuids.add(uuid);
+                }
+            }
+
+            setPlugins((previous) =>
+                previous.map((plugin) => {
+                    const uuid = plugin.uuid.toLowerCase();
+                    return protectedUuids.has(uuid)
+                        ? plugin
+                        : { ...plugin, status: statuses?.get(uuid) ?? "error" };
+                })
+            );
+        }
 
         let pluginList: Array<Omit<Plugin, "manifest" | "status" | "notification_status">>;
         try {
@@ -237,17 +267,12 @@ export function PluginProvider({ children }: { children: ReactNode }) {
                 ])
             );
 
-            setPlugins((prev) =>
-                prev.map((p) => ({
-                    ...p,
-                    status: daemonStatuses.get(p.uuid.toLowerCase()) ?? "error",
-                }))
-            );
+            applyDaemonStatuses(daemonStatuses);
             debugLog("Plugin statuses refreshed:", result);
         } catch (err) {
             error(`Failed to refresh plugin statuses: ${err}`);
             // Without a daemon answer no plugin state is confirmed.
-            setPlugins((prev) => prev.map((p) => ({ ...p, status: "error" })));
+            applyDaemonStatuses();
         }
     }
 
