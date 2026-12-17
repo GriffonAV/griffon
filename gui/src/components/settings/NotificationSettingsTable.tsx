@@ -39,6 +39,11 @@ export function NotificationSettingsTable() {
                                 >
                                     {isEnabled ? "Enabled" : "Disabled"}
                                 </span>
+                                {plugin.notification_status === "error" && (
+                                    <p role="alert" className="mt-1 text-xs text-destructive">
+                                        Could not change notification settings. Try again.
+                                    </p>
+                                )}
                             </td>
                             <td className="px-4 py-3 text-right">
                                 <Button

@@ -1,9 +1,9 @@
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { error } from "@tauri-apps/plugin-log";
 import { listen } from "@tauri-apps/api/event";
-import { createPendingRequest, initializeRequestManager, type DaemonPlugin } from "@/services/requestManager";
+import { createPendingRequest, initializeRequestManager, rejectPendingRequest, type DaemonPlugin } from "@/services/requestManager";
 import { debugLog } from "@/services/debugManager";
 import { uuidBytesToString } from "@/lib/utils";
 
@@ -69,10 +69,17 @@ export interface PluginManifest {
     tabs?: unknown[];
 }
 
+type PluginLoad = { name: string; uuid: string | null } & (
+    | { status: "loading" | "ready" }
+    | { status: "error"; message: string }
+);
+
 interface PluginContextType {
     plugins: Plugin[];
     currentPlugin: Plugin | null;
-    isPluginLoading: boolean;
+    isDaemonDisconnected: boolean;
+    pluginListStatus: "loading" | "ready" | "error";
+    pluginLoad: PluginLoad | null;
     refreshPlugins: () => Promise<void>;
     loadPlugin: (pluginName: string) => Promise<void>;
     deletePlugin: (pluginName: string) => Promise<void>;
@@ -86,9 +93,37 @@ type PluginSwitch = { pending: boolean; revision: number };
 
 export function PluginProvider({ children }: { children: ReactNode }) {
     const [plugins, setPlugins] = useState<Plugin[]>([]);
-    const [isPluginLoading, setIsPluginLoading] = useState(false);
-    const [currentPlugin, setCurrentPlugin] = useState<Plugin | null>(null);
+    const [pluginListStatus, setPluginListStatus] = useState<PluginContextType["pluginListStatus"]>("loading");
+    const [pluginLoad, setPluginLoad] = useState<PluginLoad | null>(null);
+    const pendingPluginLoad = useRef<{ name: string; uuid: string } | null>(null);
     const pluginSwitches = useRef(new Map<string, PluginSwitch>());
+    const daemonConnection = useRef<{ connected: boolean | null }>({ connected: null });
+    const [isDaemonDisconnected, setIsDaemonDisconnected] = useState(false);
+    const pendingStatusRequests = useRef(new Set<number>());
+    const currentPlugin = pluginLoad?.status === "ready"
+        ? plugins.find((plugin) => plugin.uuid === pluginLoad.uuid && plugin.file_name === pluginLoad.name) ?? null
+        : null;
+
+    const requestPluginStatus = useCallback(async function <T>(
+        command: "refresh_plugin" | "switch_status_plugin",
+        args: { pluginUuid?: string } = {},
+    ): Promise<T> {
+        const { requestId, promise } = createPendingRequest<T>();
+        pendingStatusRequests.current.add(requestId);
+        try {
+            const [, result] = await Promise.all([
+                invoke(command, { ...args, requestId }).catch((err) => {
+                    if (pendingStatusRequests.current.delete(requestId)) {
+                        rejectPendingRequest(requestId, err);
+                    }
+                }),
+                promise,
+            ]);
+            return result;
+        } finally {
+            pendingStatusRequests.current.delete(requestId);
+        }
+    }, []);
 
     async function callPluginFunction(fnName: string, args: string[]): Promise<string> {
         if (!currentPlugin) {
@@ -118,6 +153,9 @@ export function PluginProvider({ children }: { children: ReactNode }) {
     }
 
     async function switchPluginStatus(pluginUuid: string): Promise<void> {
+        const connection = daemonConnection.current;
+        if (connection.connected === false) return;
+
         const uuid = pluginUuid.toLowerCase();
         const previousSwitch = pluginSwitches.current.get(uuid);
         if (previousSwitch?.pending) return;
@@ -137,31 +175,25 @@ export function PluginProvider({ children }: { children: ReactNode }) {
         let status: Plugin["status"] = "error";
         try {
             await initializeRequestManager();
-            const { requestId, promise } = createPendingRequest<{ enable: boolean }>();
-            await invoke("switch_status_plugin", {
-                pluginUuid,
-                requestId,
-            });
-
-            const result = await promise;
+            if (daemonConnection.current !== connection) return;
+            const result = await requestPluginStatus<{ enable: boolean }>("switch_status_plugin", { pluginUuid });
             status = result.enable ? "healthy" : "disabled";
             debugLog("Plugin status switched successfully:", result);
         } catch (err) {
             error(`Failed to switch plugin status: ${err}`);
         } finally {
-            pluginSwitches.current.set(uuid, { pending: false, revision: revision + 1 });
-            setSwitchStatus(status);
+            if (daemonConnection.current === connection) {
+                pluginSwitches.current.set(uuid, { pending: false, revision: revision + 1 });
+                setSwitchStatus(status);
+            }
         }
 
-        if (status === "error") {
+        if (status === "error" && daemonConnection.current === connection) {
             await refreshPlugins();
         }
     }
 
     async function switchPluginNotificationStatus(pluginUuid: string): Promise<void> {
-        await initializeRequestManager();
-        const { requestId, promise } = createPendingRequest<{ enable: boolean }>();
-
         setPlugins((previous) =>
             previous.map((plugin) =>
                 plugin.uuid === pluginUuid
@@ -171,12 +203,13 @@ export function PluginProvider({ children }: { children: ReactNode }) {
         );
 
         try {
-            await invoke("switch_status_notification", {
-                pluginUuid,
-                requestId,
-            });
-
-            const result = await promise;
+            await initializeRequestManager();
+            const { requestId, promise } = createPendingRequest<{ enable: boolean }>();
+            const [, result] = await Promise.all([
+                invoke("switch_status_notification", { pluginUuid, requestId })
+                    .catch((err) => rejectPendingRequest(requestId, err)),
+                promise,
+            ]);
 
             setPlugins((previous) =>
                 previous.map((plugin) =>
@@ -198,15 +231,17 @@ export function PluginProvider({ children }: { children: ReactNode }) {
                 )
             );
             error(`Failed to switch plugin notification status: ${err}`);
-            throw err;
         }
     }
 
-    async function refreshPlugins() {
+    const refreshPlugins = useCallback(async () => {
         debugLog("Refreshing plugins...");
+        const connection = daemonConnection.current;
         const switchesAtStart = new Map(pluginSwitches.current);
 
         function applyDaemonStatuses(statuses?: ReadonlyMap<string, Plugin["status"]>) {
+            if (daemonConnection.current !== connection) return;
+
             const protectedUuids = new Set<string>();
             for (const [uuid, current] of pluginSwitches.current) {
                 const originalRevision = switchesAtStart.get(uuid)?.revision ?? 0;
@@ -226,12 +261,16 @@ export function PluginProvider({ children }: { children: ReactNode }) {
         }
 
         let pluginList: Array<Omit<Plugin, "manifest" | "status" | "notification_status">>;
+        setPluginListStatus((status) => status === "error" ? "loading" : status);
         try {
             pluginList = await invoke("list_plugins");
         } catch (err) {
             error(`Failed to load plugins: ${err}`);
+            if (daemonConnection.current === connection) setPluginListStatus("error");
             return;
         }
+        if (daemonConnection.current !== connection) return;
+        const disconnected = connection.connected === false;
 
         setPlugins((previous) =>
             pluginList.map((plugin) => {
@@ -241,19 +280,20 @@ export function PluginProvider({ children }: { children: ReactNode }) {
                     ...plugin,
                     manifest: existing?.manifest ?? null,
                     // Unknown until the daemon confirms it below.
-                    status: existing?.status ?? "busy",
+                    status: disconnected ? "disabled" : existing?.status ?? "busy",
                     notification_status: existing?.notification_status ?? "idle",
                 };
             })
         );
+        setPluginListStatus("ready");
+        if (disconnected) return;
 
         try {
             // The daemon reply arrives as a Tauri event: make sure the
             // listeners exist before sending the request.
             await initializeRequestManager();
-            const { requestId, promise } = createPendingRequest<DaemonPlugin[]>();
-            await invoke("refresh_plugin", { requestId });
-            const result = await promise;
+            if (daemonConnection.current !== connection) return;
+            const result = await requestPluginStatus<DaemonPlugin[]>("refresh_plugin");
 
             // The daemon reports `status: false` both for plugins the user
             // disabled and for failed enable attempts; both can be re-enabled
@@ -274,53 +314,58 @@ export function PluginProvider({ children }: { children: ReactNode }) {
             // Without a daemon answer no plugin state is confirmed.
             applyDaemonStatuses();
         }
-    }
+    }, [requestPluginStatus]);
 
     async function loadPlugin(pluginName: string) {
-        setIsPluginLoading(true);
-
         const plugin = plugins.find((p) => p.file_name === pluginName);
-        
-        if (!plugin) { // Check if the plugin exists in the list
-            error(`Plugin ${pluginName} not found`);
-            setCurrentPlugin(null);
-            setIsPluginLoading(false);
+        if (!plugin || plugin.status !== "healthy") {
+            pendingPluginLoad.current = null;
+            setPluginLoad({
+                name: pluginName,
+                uuid: plugin?.uuid ?? null,
+                status: "error",
+                message: plugin ? "This extension is unavailable." : `Extension “${pluginName}” was not found.`,
+            });
             return;
         }
 
-        if (plugin.status !== "healthy") {
-            error(`Plugin ${pluginName} is not enabled`);
-            setCurrentPlugin(null);
-            setIsPluginLoading(false);
+        const request = { name: pluginName, uuid: plugin.uuid };
+        if (plugin.manifest) {
+            pendingPluginLoad.current = null;
+            setPluginLoad({ ...request, status: "ready" });
             return;
         }
 
-        if (plugin?.manifest) { // Check if the manifest is already loaded
-            setCurrentPlugin(plugin);
-            setIsPluginLoading(false);
-            return;
-        }
+        const pending = pendingPluginLoad.current;
+        if (pending?.name === request.name && pending.uuid === request.uuid) return;
+        pendingPluginLoad.current = request;
+        setPluginLoad({ ...request, status: "loading" });
 
-        try { // Try to load the manifest
+        try {
             const manifest = await invoke<PluginManifest>("get_plugin_manifest", {
                 name: plugin.file_name,
             });
+            if (pendingPluginLoad.current !== request) return;
 
-            const normalizedManifest : PluginManifest = {
+            const normalizedManifest: PluginManifest = {
                 ...manifest,
                 store: manifest.store ?? {},
                 interactions: manifest.interactions ?? [],
             };
 
-            const updatedPlugin = { ...plugin, manifest: normalizedManifest } satisfies Plugin;
-            setCurrentPlugin(updatedPlugin);
             setPlugins((prev) =>
-                prev.map((p) => (p.file_name === pluginName ? updatedPlugin : p))
+                prev.map((p) => p.uuid === request.uuid && p.file_name === request.name
+                    ? { ...p, manifest: normalizedManifest }
+                    : p)
             );
+            setPluginLoad({ ...request, status: "ready" });
         } catch (err) {
             error(`Failed to load plugin manifest for\nname: ${pluginName}\nuuid: ${plugin.uuid}\nerror: ${err}`);
+            if (pendingPluginLoad.current === request) {
+                setPluginLoad({ ...request, status: "error", message: "Could not load the extension manifest." });
+            }
         } finally {
-            setIsPluginLoading(false);
+            if (pendingPluginLoad.current === request) pendingPluginLoad.current = null;
         }
     }
 
@@ -342,10 +387,6 @@ export function PluginProvider({ children }: { children: ReactNode }) {
                 prev.filter((plugin) => plugin.uuid !== pluginUuid)
             );
 
-            if (currentPlugin?.uuid === pluginUuid) {
-                setCurrentPlugin(null);
-            }
-
             await refreshPlugins();
         } catch (err) {
             error("Failed to delete plugin: " + err);
@@ -354,50 +395,63 @@ export function PluginProvider({ children }: { children: ReactNode }) {
     }
 
     useEffect(() => {
-        setCurrentPlugin((prev) => {
-            if (prev) {
-                const updatedPlugin = plugins.find((p) => p.uuid === prev.uuid);
-                return updatedPlugin ?? null;
-            }
-            return null;
-        });
-    }, [plugins]);
-
-    useEffect(() => {
-        debugLog("Initializing PluginProvider and refreshing plugins...");
-        void refreshPlugins();
-
-        // Statuses fetched while the daemon was unreachable are "error":
-        // refresh them once the GUI (re)connects.
         let disposed = false;
         let unlisten: (() => void) | undefined;
+
+        function updateDaemonConnection(connected: boolean) {
+            const previous = daemonConnection.current;
+            if (previous.connected === connected) return;
+            daemonConnection.current = { connected };
+            setIsDaemonDisconnected(!connected);
+
+            if (!connected) {
+                pluginSwitches.current.clear();
+                for (const requestId of pendingStatusRequests.current) {
+                    rejectPendingRequest(requestId, "Daemon disconnected");
+                }
+                pendingStatusRequests.current.clear();
+                setPlugins((plugins) => plugins.map((plugin) => ({ ...plugin, status: "disabled" })));
+            }
+
+            // Load local metadata on startup and ask the daemon for fresh status on reconnect.
+            void refreshPlugins();
+        }
+
         listen<{ status: string } | string>("daemon-status", ({ payload }) => {
+            if (disposed) return;
             const status = typeof payload === "string" ? payload : payload?.status;
-            if (status === "Connected") {
-                void refreshPlugins();
+            if (status === "Connected" || status === "Disconnected") {
+                updateDaemonConnection(status === "Connected");
             }
         })
-            .then((fn) => {
+            .then(async (fn) => {
                 if (disposed) {
                     fn();
-                } else {
-                    unlisten = fn;
+                    return;
                 }
+                unlisten = fn;
+                const connected = await invoke<boolean>("get_daemon_status");
+                if (!disposed && daemonConnection.current.connected === null) updateDaemonConnection(connected);
             })
-            .catch((err) => error(`Failed to listen for daemon status: ${err}`));
+            .catch((err) => {
+                error(`Failed to read daemon connection status: ${err}`);
+                if (!disposed && daemonConnection.current.connected === null) void refreshPlugins();
+            });
 
         return () => {
             disposed = true;
             unlisten?.();
         };
-    }, []);
+    }, [refreshPlugins]);
 
     return (
         <PluginContext.Provider
             value={{
                 plugins,
                 currentPlugin,
-                isPluginLoading,
+                isDaemonDisconnected,
+                pluginListStatus,
+                pluginLoad,
                 refreshPlugins,
                 loadPlugin,
                 deletePlugin,

@@ -6,7 +6,7 @@ import { Button } from "../ui/button";
 
 
 export function PluginToggleSettings() {
-    const { plugins, switchPluginStatus } = usePlugins();
+    const { plugins, isDaemonDisconnected, switchPluginStatus } = usePlugins();
 
     if (plugins.length === 0) {
         return (
@@ -56,7 +56,7 @@ export function PluginToggleSettings() {
 
                         <Button
                             variant="outline"
-                            disabled={plugin.status === "busy"}
+                            disabled={isDaemonDisconnected || plugin.status === "busy"}
                             className="min-w-28 cursor-pointer gap-2"
                             title={isEnabled ? "Disable plugin" : "Enable plugin"}
                             onClick={() => switchPluginStatus(plugin.uuid)}

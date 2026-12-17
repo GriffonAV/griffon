@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo } from "react";
 import { Link, useParams } from "react-router-dom";
 import { usePlugins } from "@/bindings/PluginContext";
 import GriffonSectionRenderer from "@/manifest/renderer/GriffonSectionRenderer";
@@ -12,8 +12,13 @@ import { GriffonRuntimeContext } from "@/manifest/renderer/griffonRuntime";
 
 export default function PluginPage() {
   const { name } = useParams();
-  const { plugins, currentPlugin, loadPlugin, isPluginLoading } = usePlugins();
-  const rawManifest = currentPlugin?.manifest ?? null;
+  const { plugins, currentPlugin, loadPlugin, pluginListStatus, pluginLoad, refreshPlugins } = usePlugins();
+  const requestedPlugin = plugins.find((plugin) => plugin.file_name === name);
+  const activePlugin = currentPlugin && currentPlugin === requestedPlugin ? currentPlugin : null;
+  const routeLoad = pluginLoad && pluginLoad.name === name && pluginLoad.uuid === requestedPlugin?.uuid
+    ? pluginLoad
+    : null;
+  const rawManifest = activePlugin?.manifest ?? null;
   const prepared = useMemo(
     () => (rawManifest ? prepareManifest(rawManifest) : null),
     [rawManifest]
@@ -22,24 +27,18 @@ export default function PluginPage() {
   const manifestIssues = prepared?.issues ?? [];
   const { store, handleAction, setBoundValue } = useGriffonStore(expandedManifest);
   const runtime = { store, onAction: handleAction, setBoundValue };
-  const requestedPlugin = plugins.find((plugin) => plugin.file_name === name);
-  const lastLoadAttempt = useRef<string | null>(null);
 
   useEffect(() => {
-    const loadAttempt = `${name}:${requestedPlugin?.status}`;
-
     if (
       name &&
       requestedPlugin?.status === "healthy" &&
-      !isPluginLoading &&
-      currentPlugin?.file_name !== name &&
-      lastLoadAttempt.current !== loadAttempt
+      !rawManifest &&
+      routeLoad?.status !== "loading" &&
+      routeLoad?.status !== "error"
     ) {
-      lastLoadAttempt.current = loadAttempt;
-      loadPlugin(name);
+      void loadPlugin(name);
     }
-  }, [name, requestedPlugin?.status, currentPlugin?.file_name, isPluginLoading, loadPlugin]);
-
+  }, [name, requestedPlugin?.status, rawManifest, routeLoad?.status, loadPlugin]);
 
   if (requestedPlugin && requestedPlugin.status !== "healthy") {
     return (
@@ -57,7 +56,43 @@ export default function PluginPage() {
     );
   }
 
-  if (isPluginLoading || !currentPlugin || currentPlugin.file_name !== name) {
+  const listUnavailable = !requestedPlugin && pluginListStatus === "error";
+  const notFound = !requestedPlugin && pluginListStatus === "ready";
+  const loadError = routeLoad?.status === "error" ? routeLoad.message : null;
+
+  if (notFound || listUnavailable || loadError) {
+    return (
+      <PageLayout title={requestedPlugin?.display_name ?? "Extension"}>
+        <div className="m-5 rounded-md border border-border bg-muted/30 p-6">
+          <div role="alert">
+            <h2 className="text-lg font-semibold">
+              {notFound ? "Extension not found" : "Could not load extension"}
+            </h2>
+            <p className="mt-2 text-sm text-muted-foreground">
+              {notFound
+                ? `No installed extension matches “${name}”.`
+                : loadError ?? "Could not read the list of installed extensions."}
+            </p>
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {!notFound && (
+              <Button onClick={() => {
+                if (listUnavailable) void refreshPlugins();
+                else if (name) void loadPlugin(name);
+              }}>
+                Retry
+              </Button>
+            )}
+            <Button asChild variant="outline">
+              <Link to="/">Back to overview</Link>
+            </Button>
+          </div>
+        </div>
+      </PageLayout>
+    );
+  }
+
+  if (!activePlugin?.manifest) {
     return <div>Loading extension...</div>;
   }
 
@@ -65,7 +100,7 @@ export default function PluginPage() {
 
   return (
     <GriffonRuntimeContext.Provider value={runtime}>
-    <PageLayout mode="tabs" title={currentPlugin.display_name} navigation tabs={manifest?.plugin.tabs}
+    <PageLayout mode="tabs" title={activePlugin.display_name} navigation tabs={manifest?.plugin.tabs}
     >
 
       {manifest?.plugin?.tabs?.map((tab) => {
