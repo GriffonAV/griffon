@@ -10,6 +10,35 @@ label, not in this file.
 
 Last reviewed: 2026-12-28
 
+## Vision
+
+Linux has excellent focused programs: `curl`, `nmap`, Docker, ClamAV and many others.
+Their developers focused on doing one thing well, and most of these tools are used from
+a terminal. Griffon aims to be the platform that gives programs like these an interface:
+an extended version of your computer's settings, focused on useful tools.
+
+**Developers focus on their code.** They write the function that does the work, and need
+no advanced knowledge of interfaces. Plugins are written in Rust today, and we would love
+to offer an API for other languages in the future.
+
+**Griffon provides the infrastructure** that every tool needs and nobody wants to rebuild:
+scheduling, security, user rights management, and the interface itself.
+
+**The interface comes from the code.** Developers choose which functions to show, directly
+in their code, and Griffon generates the interface from the input and output types. A few
+extra tags organize the windows. Griffon handles most of the UI and UX, so that every
+plugin stays clean, readable and consistent.
+
+**No separate interface file.** Today, a plugin still needs a TOML file to describe its
+interface. It is the main difficulty for plugin authors, and we want to remove it. Our own
+plugins will move to the generated interface too, with no special treatment.
+
+**A marketplace for plugins.** Users will be able to find and download plugins from
+Griffon, and we will review each plugin before it is published.
+
+These are goals, not finished designs: how we reach them is still open. The rest of this
+document describes the work we can already see.
+
 ## Release 1.0
 
 **1.0** is the first stable release: the desktop application, the daemon, the CLI, the
@@ -25,12 +54,12 @@ to be sent from the user's session instead.
 | Track | Goal | Depends on | Status |
 | --- | --- | --- | --- |
 | [ABI v2](#1-abi-v2) | A typed, versioned contract between the daemon and plugins | Plugin SDK (done) | Next |
-| [UI v2](#2-ui-v2) | A GUI driven only by manifests, using generic components | ABI v2 for typed manifests | In progress: the v2 manifest format is available, built-in plugins are not migrated |
+| [UI v2](#2-ui-v2) | A GUI generated from the plugin's code, using generic components | ABI v2 for typed functions | In progress: the v2 manifest format is available, built-in plugins are not migrated |
 | [Sandboxing](#3-sandboxing) | A plugin only gets the rights it declares | ABI v2 (permissions in the manifest) | Planned |
 | [Plugin scheduling](#4-plugin-scheduling) | The daemon runs plugin functions on a schedule | ABI v2 for default schedules only | First version done |
 
 **ABI v2 comes first:** the remaining work in the three other tracks needs a typed
-manifest to declare components, permissions and default schedules.
+contract to describe functions, permissions and default schedules.
 
 **End goal:** someone can write a plugin **outside this repository**, depend
 only on the published SDK, declare what it needs, and it loads, runs, renders
@@ -67,7 +96,9 @@ contract is still strings: `init()` returns key/value pairs, calls are
 
 ## 2. UI v2
 
-A plugin author describes the UI in a short TOML manifest and the GUI generates it.
+The goal is an interface generated from the plugin's Rust code, without a configuration
+file. The v2 manifest format is a step on the way: a plugin author describes the UI in a
+short TOML file and the GUI renders it.
 The built-in plugins still use the older format, and the renderer still has cases
 specific to them (`scanner_*`, `cleaner_*`, `nmap_*`) that a third-party plugin
 should not rely on.
@@ -88,12 +119,15 @@ should not rely on.
 **Next:**
 
 - **Rule:** *a first-party plugin can only use what a third-party plugin can use.*
-- **Migrate the built-in plugins** (Scanner, Cleaner, Nmap, Docker Helper) to the v2
-  format, then delete their specific components.
-- **Missing v2 features:** refreshing while a task is running, and a details view.
-- **Typed manifests:** TypeScript types generated from the ABI v2 JSON Schema,
-  and a CI check that every UI `type` used in a manifest is supported by the
-  renderer.
+- **Generate the interface from the code:** the developer marks the functions to show, and
+  Griffon builds the inputs and results from their types, with optional tags to organize
+  the windows.
+- **Move the built-in plugins** (Scanner, Cleaner, Nmap, Docker Helper) to the generated
+  interface, then delete their specific components.
+- **Remove the TOML interface file** once the generated interface covers what plugins need.
+- **Missing generic features:** refreshing while a task is running, and a details view.
+- **Typed descriptions:** TypeScript types generated from the ABI v2 JSON Schema,
+  and a CI check that the renderer supports every UI type a plugin can use.
 - **Renderer tests:** one manifest goes in, the expected components come out.
 - **Product:** a dashboard (daemon status, scheduled jobs, recent results) and
   plugin management (permissions, updates).
@@ -101,14 +135,10 @@ should not rely on.
   duplicate plugins ([#274](https://github.com/GriffonAV/griffon/issues/274)), and an
   up-to-date list after a plugin restarts
   ([#234](https://github.com/GriffonAV/griffon/issues/234)).
-- **Manifests served by the daemon:** the daemon reads each manifest when it loads
-  the plugin, checks it against what `init()` declares (UUID, functions), and sends
-  it to the GUI over IPC. The GUI then shows only plugins that really loaded, and a
-  mismatched manifest is reported instead of failing when a button is clicked.
-- **Later, UI defined in Rust through the SDK:** typed builders produce the same
-  UI tree the renderer already understands, and UI events are sent to the
-  plugin, which owns its state and returns the updated state. This replaces
-  hand-written TOML.
+- **Interface served by the daemon:** the daemon gets the interface description when it
+  loads the plugin, checks it against the functions the plugin declares, and sends it to
+  the GUI over IPC. The GUI then shows only plugins that really loaded, and a mismatch is
+  reported instead of failing when a button is clicked.
 - **Plugin web UIs in an iframe were tried and set aside:** they would run
   third-party JavaScript inside the GUI, which has no Content Security Policy
   today (`csp: null` in `gui/src-tauri/tauri.conf.json`), the installer would
@@ -166,6 +196,9 @@ The daemon runs plugin functions on a schedule, managed from the Scheduler page.
 
 Larger items need a short design note before any work starts.
 
+- **Plugin marketplace:** find, download and update reviewed plugins from Griffon. It
+  depends on sandboxing and plugin integrity (see [Sandboxing](#3-sandboxing)).
+- **Other languages:** an API to write plugins in languages other than Rust.
 - **CLI:** a simpler, better documented command-line client
   ([#227](https://github.com/GriffonAV/griffon/issues/227)).
 - **Plugin state across restarts:** a disabled plugin stays disabled
