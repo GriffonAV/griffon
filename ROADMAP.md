@@ -8,13 +8,17 @@ Technical debt is tracked as issues with the
 [`tech-debt`](https://github.com/GriffonAV/griffon/issues?q=is%3Aissue+is%3Aopen+label%3Atech-debt)
 label, not in this file.
 
-Last reviewed: 2026-12-27
+Last reviewed: 2026-12-28
 
 ## Release 1.0
 
-The next release is **1.0**: the current feature set, published once the acceptance
-tests pass on the installed packages. Only fixes go in before it. The tracks below
-describe the direction after 1.0.
+**1.0** is the first stable release: the desktop application, the daemon, the CLI, the
+Scanner, Cleaner and Nmap plugins, plugin scheduling, and the plugin SDK with the v2
+manifest format. The tracks below describe the direction after 1.0.
+
+**Known limitation:** desktop notifications do not appear in installed versions. The
+daemon runs as a system service and cannot reach the user's desktop session. They need
+to be sent from the user's session instead.
 
 ## Current focus
 
@@ -144,12 +148,13 @@ The daemon runs plugin functions on a schedule, managed from the Scheduler page.
 - **Persistence:** jobs survive restarts. A run missed while the daemon was stopped is
   recorded as skipped, and the job waits for its next time.
 - **No overlap:** a job is skipped if its previous run is still going.
-- **Results:** the latest result of each job is shown in the GUI, and a notification
-  is sent when a run finishes, if notifications are enabled for the plugin.
+- **Results:** the latest result of each job is shown in the GUI.
 
 **Next:**
 
 - **Limits:** a global concurrency limit and a timeout per call.
+- **Notifications:** tell the user when a run finishes or fails, in installed versions
+  too (see the known limitation above).
 - **History:** keep more than the latest run of each job.
 - **CLI:** list and manage jobs from `griffon-cli`.
 - **Missed runs:** an optional catch-up policy per job.
@@ -183,7 +188,6 @@ Larger items need a short design note before any work starts.
 - Plugin installation and removal from the GUI, and plugin ZIPs published with each
   release.
 - Daemon-backed desktop end-to-end tests in CI (launch and opening the Scanner).
-
 - Plugin loader extracted into `daemon/plugin_host`, with contract tests for every plugin.
 - Plugin SDK (`shared/plugin_sdk`): typed functions, one error shape, panic
   safety, and the function list generated automatically. Every first-party plugin uses it.
