@@ -2,7 +2,7 @@
 
 ## Project Status
 
-**Griffon is currently an academic project developed by students.** While we strive to follow best practices and make the software as stable and secure as possible, it is currently in an experimental phase (Pre-release). It has not undergone professional security auditing. 
+**Griffon is currently an academic project developed by students.** While we strive to follow best practices and make the software as stable and secure as possible, it is currently in an experimental phase. It has not undergone professional security auditing. 
 
 Please be aware that there may be undiscovered security vulnerabilities. **Do not use this software in sensitive or production environments at this stage.**
 

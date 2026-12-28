@@ -111,7 +111,7 @@ jobs:
             sudo dnf install ./griffon-${{ needs.verify.outputs.version }}.rpm
             ```
 
-            **Then log out and back in** (or run `newgrp griffon`): the install adds your user to the `griffon` group, which the GUI and CLI need to talk to the daemon.
+            **Then restart your computer.** This step is required, and logging out and back in is often not enough: the install adds your user to the `griffon` group, which the GUI and CLI need to talk to the daemon.
 
             Check: `systemctl status griffon-daemon` should say *active (running)*. Full guide and troubleshooting: [README](https://github.com/GriffonAV/griffon#installation).
 

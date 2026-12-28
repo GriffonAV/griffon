@@ -42,7 +42,7 @@ Built-in plugins include a **YARA-based scanner** (with quarantine and rule upda
 </p>
 
 > [!WARNING]
-> Griffon is an academic project in pre-release. It has not been professionally audited — see [SECURITY.md](SECURITY.md).
+> Griffon is an academic project under active development. It has not been professionally audited — see [SECURITY.md](SECURITY.md).
 
 ## What can you do with Griffon?
 
