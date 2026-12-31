@@ -61,10 +61,49 @@ setup-dev-env:
 
 ## testing
 
+# Run all automated tests and display a summary
 test:
-    python3 plugins/griffon_scanner/tests/fixtures/fetch_eicar.py
-    python3 plugins/griffon_scanner/tests/fixtures/generate_fixtures.py
-    cargo llvm-cov
+    #!/usr/bin/env bash
+    rust=PASS
+    gui=PASS
+
+    just test-rust || rust=FAIL
+    just test-gui || gui=FAIL
+
+    printf '\nTest summary\n  Rust (including plugins): %s\n  GUI: %s\n' "$rust" "$gui"
+
+    [[ "$rust" == PASS && "$gui" == PASS ]]
+
+# Prepare scanner test fixtures
+test-setup:
+    @command -v python3 >/dev/null || { echo "Python 3 is required" >&2; exit 1; }
+    @python3 -c 'from PIL import Image' || { echo "Python 3 requires Pillow" >&2; exit 1; }
+    cd plugins/griffon_scanner && python3 tests/fixtures/fetch_eicar.py
+    cd plugins/griffon_scanner && python3 tests/fixtures/generate_fixtures.py
+
+# Run all Rust workspace tests
+test-rust: test-setup
+    cargo test --workspace --locked --no-fail-fast
+
+# Run frontend tests
+test-gui:
+    @command -v node >/dev/null && command -v npm >/dev/null || { echo "Node.js and npm are required" >&2; exit 1; }
+    cd gui && npm test
+
+# Run plugin and plugin host tests
+test-plugins: test-setup
+    cargo test --locked --no-fail-fast \
+        -p griffon_cleaner \
+        -p griffon_scanner \
+        -p griffon_nmap \
+        -p docker_helper \
+        -p plugin_template \
+        -p plugin_host
+
+# Generate Rust code coverage
+test-coverage: test-setup
+    @cargo llvm-cov --version >/dev/null || { echo "cargo-llvm-cov is required" >&2; exit 1; }
+    cargo llvm-cov --workspace --locked
 
 # cleaner benchmark VM (provisioned, repo mounted at ~/Griffon)
 bench-vm:

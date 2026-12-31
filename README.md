@@ -146,12 +146,35 @@ Re-run `cargo build && just update-plugins` whenever you change a plugin.
 | `just --list` | List all available shortcuts |
 | `just setup-dev-env` | Enable the git pre-commit hook (fmt + clippy) |
 | `just lint` / `just lint-fix` | Check / fix formatting and Clippy lints |
-| `cargo test` | Run the tests |
+| `just test` | Run all Rust and frontend tests and display a summary |
+| `just test-rust` | Run all Rust workspace tests |
+| `just test-gui` | Run frontend tests |
+| `just test-plugins` | Run plugin and plugin contract tests |
+| `just test-coverage` | Generate a Rust code coverage report |
+| `just test-setup` | Prepare scanner test fixtures |
 | `cargo build --release` | Build the workspace in release mode |
 | `just build-gui` | Build the GUI binary (release, no installer bundle) |
 | `just build-deb` | Build the `.deb` **and** `.rpm` packages in Docker, output to `dist/` |
 
 CI runs `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings`; run them before opening a pull request.
+
+### Running tests
+
+Run the complete test suite from the repository root:
+
+    just test
+
+This command automatically prepares scanner fixtures, runs the Rust and frontend test suites, and displays a final summary. If either suite fails, the command returns a non-zero exit code.
+
+Individual test suites can also be executed independently using the commands listed above.
+
+Additional testing prerequisites:
+
+- Python 3 and Pillow for scanner fixtures.
+- Node.js and npm for frontend tests.
+- `cargo-llvm-cov` and `llvm-tools-preview` for coverage generation.
+
+Coverage generation is independent from the standard test workflow.
 
 ### Project layout
 
